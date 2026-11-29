@@ -1,0 +1,24 @@
+# Dataset
+data/
+
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environment
+.venv/
+venv/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# Model weights and outputs
+outputs/
+*.pt
+*.pth
+
+# Environment variables
+.env
