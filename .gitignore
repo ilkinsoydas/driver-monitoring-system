@@ -20,5 +20,23 @@ outputs/
 *.pt
 *.pth
 
+
+
+# Additional model formats
+*.tflite
+*.onnx
+*.ckpt
+*.safetensors
+
+# Python cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logs
+*.log
+
 # Environment variables
 .env
+.env.*
+!.env.example
