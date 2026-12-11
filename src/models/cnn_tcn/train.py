@@ -1,0 +1,310 @@
+from dataclasses import asdict,dataclass
+from pathlib import Path
+import random
+
+import numpy as np
+import torch
+from torch import nn
+from sklearn.metrics import f1_score
+
+from src.data import create_video_dataloader
+from src.models.cnn_tcn.model import CNNTCN
+
+import csv
+import json
+from datetime import datetime
+
+@dataclass(frozen=True)
+class TrainingConfig:
+    batch_size: int = 4
+    learning_rate: float = 0.001
+    max_epochs: int = 100
+    patience: int = 30
+    gradient_clip: float = 1.0
+    seed: int = 42
+    num_folds: int = 4
+    num_workers: int = 0
+    project_root: Path = Path(".")
+    output_dir: Path = Path("outputs/cnn_tcn")
+
+def set_seed(seed: int = 42) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cudnn.deterministic = True
+    
+def train_one_epoch(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    optimizer: torch.optim.Optimizer,
+    criterion: nn.Module,
+    device: torch.device,
+    gradient_clip: float = 1.0,
+) -> float:
+    model.train()
+    total_loss = 0.0
+    total_samples = 0
+
+    for clips, labels in loader:
+        clips = clips.to(device)
+        labels = labels.to(device)
+
+        optimizer.zero_grad(set_to_none=True)
+        logits = model(clips)
+        loss = criterion(logits, labels)
+
+        loss.backward()
+        nn.utils.clip_grad_norm_(model.parameters(), max_norm=gradient_clip)
+        optimizer.step()
+
+        batch_size = labels.size(0)
+        total_loss += loss.item() * batch_size
+        total_samples += batch_size
+
+    return total_loss / total_samples
+
+@torch.no_grad()
+def validate_one_epoch(
+    model: nn.Module,
+    loader: torch.utils.data.DataLoader,
+    criterion: nn.Module,
+    device: torch.device,
+) -> tuple[float, float]:
+    model.eval()
+    total_loss = 0.0
+    total_samples = 0
+    targets, predictions = [], []
+
+    for clips, labels in loader:
+        clips = clips.to(device)
+        labels = labels.to(device)
+
+        logits = model(clips)
+        loss = criterion(logits, labels)
+
+        batch_size = labels.size(0)
+        total_loss += loss.item() * batch_size
+        total_samples += batch_size
+
+        targets.extend(labels.cpu().tolist())
+        predictions.extend(logits.argmax(dim=1).cpu().tolist())
+
+    macro_f1 = f1_score(
+        targets,
+        predictions,
+        labels=[0, 1],
+        average="macro",
+        zero_division=0,
+    )
+
+    return total_loss / total_samples, float(macro_f1)
+
+def train_fold(
+    fold: int,
+    config: TrainingConfig,
+    device: torch.device,
+    experiment_name: str
+) -> dict:
+    set_seed(config.seed)
+
+    train_loader = create_video_dataloader(
+        "train", fold=fold,
+        batch_size=config.batch_size,
+        num_workers=config.num_workers,
+        project_root=config.project_root,
+    )
+    validation_loader = create_video_dataloader(
+        "validation", fold=fold,
+        batch_size=config.batch_size,
+        num_workers=config.num_workers,
+        project_root=config.project_root,
+    )
+
+    model = CNNTCN().to(device)
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=config.learning_rate
+    )
+    criterion = nn.CrossEntropyLoss()
+
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
+    run_dir = (
+        config.project_root / config.output_dir
+        / experiment_name / f"fold_{fold}_{timestamp}"
+    )
+    run_dir.mkdir(parents=True, exist_ok=False)
+
+    checkpoint_path = run_dir / "best_model.pt"
+    
+    run_config = {
+        **asdict(config),
+        "experiment_name": experiment_name,
+        "fold": fold,
+        "device": str(device),
+        "timestamp": timestamp,
+        "optimizer": "Adam",
+        "loss": "CrossEntropyLoss",
+        "selection_metric": "validation_macro_f1",
+    }
+    
+    blocks = model.tcn.network
+
+    run_config["model"] = {
+        "name": type(model).__name__,
+        "cnn_output_dim": model.cnn.output_dim,
+        "tcn_channels": [block.conv1.out_channels for block in blocks],
+        "kernel_size": blocks[0].conv1.kernel_size[0],
+        "dilations": list(model.tcn.dilations),
+        "dropout": blocks[0].dropout1.p,
+        "causal": model.tcn.causal,
+        "activation": model.tcn.activation,
+        "normalization": blocks[0].use_norm,
+        "input_shape": model.tcn.input_shape,
+        "receptive_field": 1 + sum(
+            (conv.kernel_size[0] - 1) * conv.dilation[0]
+            for block in blocks
+            for conv in (block.conv1, block.conv2)
+        ),
+        "temporal_selection": "last",
+        "classifier_in_features": model.classifier.in_features,
+        "num_classes": model.classifier.out_features,
+    }
+
+    with (run_dir / "config.json").open("w", encoding="utf-8") as file:
+        json.dump(
+            run_config, file,
+            indent=2, ensure_ascii=False, default=str,
+        )
+
+    best_f1 = -1.0
+    best_epoch = 0
+    epochs_without_improvement = 0
+    history = []
+    
+    metric_columns = [
+        "epoch", "train_loss", "validation_loss",
+        "validation_macro_f1", "is_best",
+    ]
+    metrics_path = run_dir / "metrics.csv"
+
+    with metrics_path.open("w", newline="", encoding="utf-8") as file:
+        csv.DictWriter(file, fieldnames=metric_columns).writeheader()
+
+    for epoch in range(1, config.max_epochs + 1):
+        train_loss = train_one_epoch(
+            model, train_loader, optimizer, criterion,
+            device, config.gradient_clip,
+        )
+        validation_loss, macro_f1 = validate_one_epoch(
+            model, validation_loader, criterion, device,
+        )
+
+        is_best = macro_f1 > best_f1
+        epoch_metrics = {
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "validation_loss": validation_loss,
+            "validation_macro_f1": macro_f1,
+            "is_best": is_best,
+        }
+        history.append(epoch_metrics)
+
+        if is_best:
+            best_f1 = macro_f1
+            best_epoch = epoch
+            epochs_without_improvement = 0
+
+            torch.save({
+                "fold": fold,
+                "epoch": epoch,
+                "model_state_dict": model.state_dict(),
+                "validation_loss": validation_loss,
+                "validation_macro_f1": macro_f1,
+            }, checkpoint_path)
+        else:
+            epochs_without_improvement += 1
+        
+        with metrics_path.open("a", newline="", encoding="utf-8") as file:
+            csv.DictWriter(
+                file, fieldnames=metric_columns
+            ).writerow(epoch_metrics)
+
+        print(
+            f"Fold {fold} | Epoch {epoch} | "
+            f"Train loss: {train_loss:.4f} | "
+            f"Val loss: {validation_loss:.4f} | "
+            f"Macro-F1: {macro_f1:.4f}"
+        )
+
+        if epochs_without_improvement >= config.patience:
+            break
+
+    return {
+        "fold": fold,
+        "experiment_name": experiment_name,
+        "run_dir": str(run_dir),
+        "best_epoch": best_epoch,
+        "best_macro_f1": best_f1,
+        "checkpoint_path": str(checkpoint_path),
+        "metrics_path": str(metrics_path),
+        "config_path": str(run_dir / "config.json"),
+        "history": history,
+    }
+    
+def run_cross_validation(
+    config: TrainingConfig,
+    device: torch.device,
+    experiment_name: str,
+) -> dict:
+    results = []
+
+    for fold in range(config.num_folds):
+        results.append(
+            train_fold(
+                fold=fold,
+                config=config,
+                device=device,
+                experiment_name=experiment_name,
+            )
+        )
+
+    scores = [result["best_macro_f1"] for result in results]
+    mean_f1 = float(np.mean(scores))
+    std_f1 = float(np.std(scores))
+    
+    summary_dir = config.project_root / config.output_dir / experiment_name
+    summary_dir.mkdir(parents=True, exist_ok=True)
+
+    timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
+    summary_path = summary_dir / f"summary_{timestamp}.csv"
+
+    columns = [
+        "fold", "best_epoch", "best_macro_f1", "run_dir",
+        "mean_macro_f1", "std_macro_f1",
+    ]
+
+    with summary_path.open("x", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=columns)
+        writer.writeheader()
+
+        for result in results:
+            writer.writerow({
+                **{key: result[key] for key in columns[:4]},
+                "mean_macro_f1": mean_f1,
+                "std_macro_f1": std_f1,
+            })
+
+    print(f"Validation Macro-F1: {mean_f1:.4f} ± {std_f1:.4f}")
+
+    return {
+        "experiment_name": experiment_name,
+        "mean_macro_f1": mean_f1,
+        "std_macro_f1": std_f1,
+        "fold_results": results,
+        "summary_path": str(summary_path),
+    }
+
