@@ -111,6 +111,7 @@ def check_environment(
         f"{torch.cuda.max_memory_allocated() / 1024**3:.2f} GiB"
     )
 
+
 @app.function(
     image=image,
     gpu="L4",
@@ -131,6 +132,7 @@ def train_on_modal(
     feature_extractor: str = "shared_cnn",
     tcn_channels: int = 64,
     temporal_centering: bool = False,
+    driver_balanced_sampling: bool = False,
 ):
     import torch
     from src.models.cnn_tcn.train import TrainingConfig, train_fold
@@ -143,6 +145,7 @@ def train_on_modal(
         feature_extractor=feature_extractor,
         tcn_channels=(tcn_channels,) * 5,
         temporal_centering=temporal_centering,
+        driver_balanced_sampling=driver_balanced_sampling,
     )
 
     result = train_fold(
@@ -156,6 +159,7 @@ def train_on_modal(
 
     return result
 
+
 @app.local_entrypoint()
 def train_all_folds(
     max_epochs: int = 50,
@@ -165,6 +169,7 @@ def train_all_folds(
     feature_extractor: str = "shared_cnn",
     tcn_channels: int = 64,
     temporal_centering: bool = False,
+    driver_balanced_sampling: bool = False,
 ):
     results = list(
         train_on_modal.starmap([
@@ -177,6 +182,7 @@ def train_all_folds(
                 feature_extractor,
                 tcn_channels,
                 temporal_centering,
+                driver_balanced_sampling,
             )
             for fold in range(4)
         ])
@@ -184,6 +190,7 @@ def train_all_folds(
 
     scores = [result["best_macro_f1"] for result in results]
     mean_f1 = sum(scores) / len(scores)
+
     std_f1 = (
         sum((score - mean_f1) ** 2 for score in scores) / len(scores)
     ) ** 0.5

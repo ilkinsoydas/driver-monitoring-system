@@ -36,6 +36,7 @@ class TrainingConfig:
     feature_extractor: str = "shared_cnn"
     tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64)
     temporal_centering: bool = False
+    driver_balanced_sampling: bool = False
     
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
@@ -160,7 +161,7 @@ def train_fold(
     fold: int,
     config: TrainingConfig,
     device: torch.device,
-    experiment_name: str
+    experiment_name: str,
 ) -> dict:
     set_seed(config.seed)
 
@@ -184,6 +185,7 @@ def train_fold(
 
     if config.feature_extractor == "efficientnet_b0":
         loader_kwargs["temporal_centering"] = config.temporal_centering
+        loader_kwargs["driver_balanced_sampling"] = config.driver_balanced_sampling
 
     train_loader = create_loader(
         "train",
@@ -195,6 +197,10 @@ def train_fold(
         **loader_kwargs,
     )
 
+    model = CNNTCN(
+        feature_extractor=config.feature_extractor,
+        tcn_channels=config.tcn_channels,
+    ).to(device)
     model = CNNTCN(
         feature_extractor=config.feature_extractor,
         tcn_channels=config.tcn_channels,

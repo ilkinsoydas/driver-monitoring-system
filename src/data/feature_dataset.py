@@ -6,6 +6,8 @@ import torch
 from torch.utils.data import Dataset
 
 from torch.utils.data import DataLoader
+from collections import Counter
+from torch.utils.data import WeightedRandomSampler
 
 
 class FeatureDataset(Dataset):
@@ -31,7 +33,7 @@ class FeatureDataset(Dataset):
             self.root / manifest_path, sep=";", encoding="utf-8-sig"
         )
 
-        required = {"video_path", "feature_path", "class", "fold", "split"}
+        required = {"video_path", "feature_path", "class", "fold", "split", "driver_id"}
         if not required.issubset(manifest.columns):
             raise ValueError("Manifestte gerekli sütunlar eksik.")
 
@@ -49,6 +51,7 @@ class FeatureDataset(Dataset):
             raise ValueError("Seçilen ayrımda örnek bulunamadı.")
 
         self.samples = []
+        self.driver_ids = []
         for row in selected.itertuples(index=False, name=None):
             record = dict(zip(selected.columns, row))
             feature_path = record["feature_path"]
@@ -65,7 +68,29 @@ class FeatureDataset(Dataset):
             if not path.is_file():
                 raise FileNotFoundError(path)
 
+            driver_id = record["driver_id"]
+
+            if pd.isna(driver_id) or not str(driver_id).strip():
+                raise ValueError("Geçersiz sürücü kimliği.")
+
             self.samples.append((path, self.LABELS[label]))
+            self.driver_ids.append(str(driver_id))
+    
+    def get_sampling_weights(self) -> torch.Tensor:
+        groups = [
+            (driver_id, label)
+            for driver_id, (_, label)
+            in zip(self.driver_ids, self.samples)
+        ]
+
+        group_counts = Counter(groups)
+
+        weights = [
+            1.0 / group_counts[group]
+            for group in groups
+        ]
+
+        return torch.tensor(weights, dtype=torch.double)
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -97,6 +122,7 @@ def create_feature_dataloader(
     project_root: str | Path = ".",
     manifest_path: str | Path = "data/metadata/efficientnet_b0_features.csv",
     temporal_centering: bool = False,
+    driver_balanced_sampling: bool = False,
 ) -> DataLoader:
     dataset = FeatureDataset(
         split=split,
@@ -106,10 +132,20 @@ def create_feature_dataloader(
         temporal_centering=temporal_centering,
     )
 
+    sampler = None
+
+    if split == "train" and driver_balanced_sampling:
+        sampler = WeightedRandomSampler(
+            weights=dataset.get_sampling_weights(),
+            num_samples=len(dataset),
+            replacement=True,
+        )
+
     return DataLoader(
         dataset,
         batch_size=batch_size,
-        shuffle=(split == "train"),
+        shuffle=(split == "train" and sampler is None),
+        sampler=sampler,
         num_workers=num_workers,
     )
 
