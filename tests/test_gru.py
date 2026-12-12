@@ -80,6 +80,7 @@ class CNNGRUTests(unittest.TestCase):
         mean_model = CNNGRU(pooling="mean")
         mean_model.load_state_dict(model.state_dict(), strict=True)
         for candidate in (model, mean_model):
+            self.assertIsNone(candidate.attention)
             self.assertEqual(sum(p.numel() for p in candidate.parameters() if p.requires_grad), 198_930)
 
         clips = torch.rand(2, 4, 3, 32, 32)
@@ -87,6 +88,42 @@ class CNNGRUTests(unittest.TestCase):
             _, hidden = model.gru(model.cnn(clips))
             expected = model.classifier(hidden[-1])
             torch.testing.assert_close(model(clips), expected, rtol=0, atol=0)
+
+    def test_attention_weights_and_weighted_sum(self) -> None:
+        model = CNNGRU(pooling="attention").eval()
+        clips = torch.rand(2, 4, 3, 32, 32)
+        with torch.inference_mode():
+            logits, weights = model.forward_with_attention(clips)
+            sequence, _ = model.gru(model.cnn(clips))
+            expected_weights = model.attention(sequence).squeeze(-1).softmax(dim=1)
+            expected_features = torch.bmm(expected_weights[:, None, :], sequence).squeeze(1)
+            torch.testing.assert_close(weights, expected_weights)
+            torch.testing.assert_close(weights.sum(dim=1), torch.ones(2))
+            torch.testing.assert_close(logits, model.classifier(expected_features))
+            torch.testing.assert_close(model(clips), logits, rtol=0, atol=0)
+        self.assertEqual(tuple(weights.shape), (2, 4))
+        self.assertEqual(tuple(logits.shape), (2, 2))
+        self.assertTrue((weights > 0).all().item())
+
+    def test_attention_parameter_count_and_gradient_flow(self) -> None:
+        model = CNNGRU(pooling="attention")
+        self.assertEqual(sum(p.numel() for p in model.attention.parameters()), 8_320)
+        self.assertEqual(sum(p.numel() for p in model.parameters() if p.requires_grad), 207_250)
+        clips = torch.rand(2, 4, 3, 32, 32)
+        loss = nn.CrossEntropyLoss()(model(clips), torch.tensor([0, 1]))
+        loss.backward()
+        for name, parameter in model.named_parameters():
+            with self.subTest(parameter=name):
+                self.assertIsNotNone(parameter.grad)
+                self.assertTrue(torch.isfinite(parameter.grad).all().item())
+                if name.startswith("attention."):
+                    self.assertGreater(parameter.grad.abs().sum().item(), 0.0)
+
+    def test_attention_analysis_requires_attention_pooling(self) -> None:
+        for pooling in ("last", "mean"):
+            with self.subTest(pooling=pooling):
+                with self.assertRaisesRegex(ValueError, "require pooling='attention'"):
+                    CNNGRU(pooling=pooling).forward_with_attention(torch.empty(0))
 
     def test_rejects_invalid_clip_shapes(self) -> None:
         model = CNNGRU()

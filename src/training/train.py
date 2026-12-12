@@ -37,7 +37,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=positive_int, default=30)
     parser.add_argument("--batch-size", type=positive_int, default=2)
     parser.add_argument("--hidden-size", type=positive_int, default=128)
-    parser.add_argument("--pooling", choices=("last", "mean"), default="last")
+    parser.add_argument("--pooling", choices=("last", "mean", "attention"), default="last")
     parser.add_argument("--learning-rate", type=float, default=0.001)
     parser.add_argument("--device", choices=("auto", "mps", "cpu", "cuda"), default="mps")
     parser.add_argument("--seed", type=int, default=42)
@@ -217,7 +217,7 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     mode = "smoke" if args.max_batches is not None else "cv"
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    model_name = args.model if args.pooling == "last" else f"{args.model}-mean"
+    model_name = args.model if args.pooling == "last" else f"{args.model}-{args.pooling}"
     if args.augment:
         model_name += "-aug"
     directory = Path(tempfile.mkdtemp(prefix=f"{model_name}-{mode}-{timestamp}-", dir=output))
