@@ -5,7 +5,12 @@ import random
 import numpy as np
 import torch
 from torch import nn
-from sklearn.metrics import f1_score
+from sklearn.metrics import (
+    f1_score,
+    accuracy_score,
+    precision_recall_fscore_support,
+    confusion_matrix,
+)
 
 from src.data import create_video_dataloader
 from src.models.cnn_tcn.model import CNNTCN
@@ -30,6 +35,7 @@ class TrainingConfig:
     output_dir: Path = Path("outputs/cnn_tcn")
     feature_extractor: str = "shared_cnn"
     tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64)
+    temporal_centering: bool = False
     
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
@@ -42,6 +48,42 @@ def set_seed(seed: int = 42) -> None:
     torch.backends.cudnn.benchmark = False
     torch.backends.cudnn.deterministic = True
     
+def calculate_metrics(targets, predictions) -> dict:
+    precision, recall, f1, support = precision_recall_fscore_support(
+        targets,
+        predictions,
+        labels=[0, 1],
+        zero_division=0,
+    )
+
+    tn, fp, fn, tp = confusion_matrix(
+        targets, predictions, labels=[0, 1]
+    ).ravel()
+
+    return {
+        "accuracy": float(accuracy_score(targets, predictions)),
+        "macro_f1": float(f1_score(
+            targets, predictions,
+            labels=[0, 1],
+            average="macro",
+            zero_division=0,
+        )),
+        "not_drowsiness_precision": float(precision[0]),
+        "not_drowsiness_recall": float(recall[0]),
+        "not_drowsiness_f1": float(f1[0]),
+        "drowsiness_precision": float(precision[1]),
+        "drowsiness_recall": float(recall[1]),
+        "drowsiness_f1": float(f1[1]),
+        "actual_not_drowsiness": int(support[0]),
+        "actual_drowsiness": int(support[1]),
+        "predicted_not_drowsiness": int(tn + fn),
+        "predicted_drowsiness": int(tp + fp),
+        "tn": int(tn),
+        "fp": int(fp),
+        "fn": int(fn),
+        "tp": int(tp),
+    }
+    
 def train_one_epoch(
     model: nn.Module,
     loader: torch.utils.data.DataLoader,
@@ -49,10 +91,11 @@ def train_one_epoch(
     criterion: nn.Module,
     device: torch.device,
     gradient_clip: float = 1.0,
-) -> float:
+) -> dict:
     model.train()
     total_loss = 0.0
     total_samples = 0
+    targets, predictions = [], []
 
     for clips, labels in loader:
         clips = clips.to(device)
@@ -63,14 +106,24 @@ def train_one_epoch(
         loss = criterion(logits, labels)
 
         loss.backward()
-        nn.utils.clip_grad_norm_(model.parameters(), max_norm=gradient_clip)
+        nn.utils.clip_grad_norm_(
+            model.parameters(), max_norm=gradient_clip
+        )
         optimizer.step()
 
         batch_size = labels.size(0)
         total_loss += loss.item() * batch_size
         total_samples += batch_size
 
-    return total_loss / total_samples
+        targets.extend(labels.cpu().tolist())
+        predictions.extend(
+            logits.detach().argmax(dim=1).cpu().tolist()
+        )
+
+    return {
+        "loss": total_loss / total_samples,
+        **calculate_metrics(targets, predictions),
+    }
 
 @torch.no_grad()
 def validate_one_epoch(
@@ -78,7 +131,7 @@ def validate_one_epoch(
     loader: torch.utils.data.DataLoader,
     criterion: nn.Module,
     device: torch.device,
-) -> tuple[float, float]:
+) -> dict:
     model.eval()
     total_loss = 0.0
     total_samples = 0
@@ -98,15 +151,10 @@ def validate_one_epoch(
         targets.extend(labels.cpu().tolist())
         predictions.extend(logits.argmax(dim=1).cpu().tolist())
 
-    macro_f1 = f1_score(
-        targets,
-        predictions,
-        labels=[0, 1],
-        average="macro",
-        zero_division=0,
-    )
-
-    return total_loss / total_samples, float(macro_f1)
+    return {
+        "loss": total_loss / total_samples,
+        **calculate_metrics(targets, predictions),
+    }
 
 def train_fold(
     fold: int,
@@ -127,20 +175,24 @@ def train_fold(
             f"Geçersiz feature extractor: {config.feature_extractor}"
         )
 
+    loader_kwargs = {
+        "fold": fold,
+        "batch_size": config.batch_size,
+        "num_workers": config.num_workers,
+        "project_root": config.project_root,
+    }
+
+    if config.feature_extractor == "efficientnet_b0":
+        loader_kwargs["temporal_centering"] = config.temporal_centering
+
     train_loader = create_loader(
         "train",
-        fold=fold,
-        batch_size=config.batch_size,
-        num_workers=config.num_workers,
-        project_root=config.project_root,
+        **loader_kwargs,
     )
 
     validation_loader = create_loader(
         "validation",
-        fold=fold,
-        batch_size=config.batch_size,
-        num_workers=config.num_workers,
-        project_root=config.project_root,
+        **loader_kwargs,
     )
 
     model = CNNTCN(
@@ -207,9 +259,28 @@ def train_fold(
     epochs_without_improvement = 0
     history = []
     
+    metric_names = [
+    "loss",
+    "accuracy",
+    "macro_f1",
+    "not_drowsiness_precision",
+    "not_drowsiness_recall",
+    "not_drowsiness_f1",
+    "drowsiness_precision",
+    "drowsiness_recall",
+    "drowsiness_f1",
+    "actual_not_drowsiness",
+    "actual_drowsiness",
+    "predicted_not_drowsiness",
+    "predicted_drowsiness",
+    "tn", "fp", "fn", "tp",
+    ]
+
     metric_columns = [
-        "epoch", "train_loss", "validation_loss",
-        "validation_macro_f1", "is_best",
+        "epoch",
+        *[f"train_{name}" for name in metric_names],
+        *[f"validation_{name}" for name in metric_names],
+        "is_best",
     ]
     metrics_path = run_dir / "metrics.csv"
 
@@ -217,22 +288,34 @@ def train_fold(
         csv.DictWriter(file, fieldnames=metric_columns).writeheader()
 
     for epoch in range(1, config.max_epochs + 1):
-        train_loss = train_one_epoch(
+        train_metrics = train_one_epoch(
             model, train_loader, optimizer, criterion,
             device, config.gradient_clip,
         )
-        validation_loss, macro_f1 = validate_one_epoch(
+
+        validation_metrics = validate_one_epoch(
             model, validation_loader, criterion, device,
         )
 
+        train_loss = train_metrics["loss"]
+        validation_loss = validation_metrics["loss"]
+        macro_f1 = validation_metrics["macro_f1"]
+
         is_best = macro_f1 > best_f1
+
         epoch_metrics = {
             "epoch": epoch,
-            "train_loss": train_loss,
-            "validation_loss": validation_loss,
-            "validation_macro_f1": macro_f1,
+            **{
+                f"train_{key}": value
+                for key, value in train_metrics.items()
+            },
+            **{
+                f"validation_{key}": value
+                for key, value in validation_metrics.items()
+            },
             "is_best": is_best,
         }
+
         history.append(epoch_metrics)
 
         if is_best:
@@ -258,8 +341,13 @@ def train_fold(
         print(
             f"Fold {fold} | Epoch {epoch} | "
             f"Train loss: {train_loss:.4f} | "
+            f"Train F1: {train_metrics['macro_f1']:.4f} | "
             f"Val loss: {validation_loss:.4f} | "
-            f"Macro-F1: {macro_f1:.4f}"
+            f"Val F1: {macro_f1:.4f} | "
+            f"Val normal recall: "
+            f"{validation_metrics['not_drowsiness_recall']:.4f} | "
+            f"Val drowsy recall: "
+            f"{validation_metrics['drowsiness_recall']:.4f}"
         )
 
         if epochs_without_improvement >= config.patience:

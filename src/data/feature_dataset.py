@@ -17,11 +17,14 @@ class FeatureDataset(Dataset):
         fold: int,
         project_root: str | Path = ".",
         manifest_path: str | Path = "data/metadata/efficientnet_b0_features.csv",
+        temporal_centering: bool = False,
     ) -> None:
         if split not in {"train", "validation"}:
             raise ValueError("split, 'train' veya 'validation' olmalı.")
         if fold not in range(4):
             raise ValueError("fold, 0–3 arasında olmalı.")
+        
+        self.temporal_centering = temporal_centering
 
         self.root = Path(project_root).resolve()
         manifest = pd.read_csv(
@@ -73,10 +76,16 @@ class FeatureDataset(Dataset):
 
         if features.shape != (100, 1280):
             raise ValueError(f"Geçersiz özellik boyutu {features.shape}: {path}")
+
         if features.dtype != np.float32:
             raise ValueError(f"float32 bekleniyor, gelen {features.dtype}: {path}")
+
         if not np.isfinite(features).all():
             raise ValueError(f"NaN veya Inf içeren özellikler: {path}")
+
+        # Temporal centering
+        if self.temporal_centering:
+            features = features - features.mean(axis=0, keepdims=True)
 
         return torch.from_numpy(features), label
     
@@ -87,12 +96,14 @@ def create_feature_dataloader(
     num_workers: int = 0,
     project_root: str | Path = ".",
     manifest_path: str | Path = "data/metadata/efficientnet_b0_features.csv",
+    temporal_centering: bool = False,
 ) -> DataLoader:
     dataset = FeatureDataset(
         split=split,
         fold=fold,
         project_root=project_root,
         manifest_path=manifest_path,
+        temporal_centering=temporal_centering,
     )
 
     return DataLoader(

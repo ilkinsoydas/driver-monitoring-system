@@ -130,6 +130,7 @@ def train_on_modal(
     num_workers: int = 8,
     feature_extractor: str = "shared_cnn",
     tcn_channels: int = 64,
+    temporal_centering: bool = False,
 ):
     import torch
     from src.models.cnn_tcn.train import TrainingConfig, train_fold
@@ -141,6 +142,7 @@ def train_on_modal(
         num_workers=num_workers,
         feature_extractor=feature_extractor,
         tcn_channels=(tcn_channels,) * 5,
+        temporal_centering=temporal_centering,
     )
 
     result = train_fold(
@@ -162,6 +164,7 @@ def train_all_folds(
     num_workers: int = 8,
     feature_extractor: str = "shared_cnn",
     tcn_channels: int = 64,
+    temporal_centering: bool = False,
 ):
     results = list(
         train_on_modal.starmap([
@@ -173,6 +176,7 @@ def train_all_folds(
                 num_workers,
                 feature_extractor,
                 tcn_channels,
+                temporal_centering,
             )
             for fold in range(4)
         ])
