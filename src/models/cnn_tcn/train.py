@@ -21,6 +21,7 @@ from datetime import datetime
 
 from src.data.feature_dataset import create_feature_dataloader
 from src.data.mediapipe_dataset import create_mediapipe_dataloader
+from src.data.combined_feature_dataset import create_combined_feature_dataloader
 
 @dataclass(frozen=True)
 class TrainingConfig:
@@ -40,8 +41,27 @@ class TrainingConfig:
     driver_balanced_sampling: bool = False
     frame_stride: int = 1
     weight_decay: float = 0.0
+    exclude_weight_norm_v_from_decay: bool = False
     dropout: float = 0.2
     
+def create_optimizer(model: nn.Module, config: TrainingConfig) -> torch.optim.Adam:
+    parameters = model.parameters()
+    if config.exclude_weight_norm_v_from_decay:
+        direction, other = [], []
+        for name, parameter in model.named_parameters():
+            if name.endswith("parametrizations.weight.original1"):
+                direction.append(parameter)
+            else:
+                other.append(parameter)
+        parameters = [
+            {"params": direction, "weight_decay": 0.0},
+            {"params": other, "weight_decay": config.weight_decay},
+        ]
+    return torch.optim.Adam(
+        parameters, lr=config.learning_rate, weight_decay=config.weight_decay
+    )
+
+
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -123,7 +143,76 @@ def train_one_epoch(
                 model.parameters(), max_norm=gradient_clip, error_if_nonfinite=True
             )
         except RuntimeError as error:
-            raise FloatingPointError(f"Gradient clipping failed: {context}: {error}") from error
+            details, native_norms, precise_norms = [], [], []
+            invalid_gradients = False
+            for name, parameter in model.named_parameters():
+                if parameter.grad is None:
+                    continue
+                gradient = parameter.grad.detach()
+                finite = torch.isfinite(gradient)
+                nan_count = torch.isnan(gradient).sum().item()
+                inf_count = torch.isinf(gradient).sum().item()
+                invalid_gradients |= bool(nan_count or inf_count)
+                finite_max = gradient[finite].abs().max().item() if finite.any() else None
+                parameter_finite = torch.isfinite(parameter.detach()).all().item()
+                native_norms.append(torch.linalg.vector_norm(gradient).cpu())
+                precise_norms.append(torch.linalg.vector_norm(
+                    gradient.to(device="cpu", dtype=torch.float64)
+                ))
+                details.append(
+                    f"{name}: NaN={nan_count}, Inf={inf_count}, "
+                    f"finite_grad_abs_max={finite_max}, parameters_finite={parameter_finite}"
+                )
+            # Diagnostic threshold only; does not modify weights or gradients.
+            near_zero = 1e-12
+            for name, module in model.named_modules():
+                if not isinstance(module, (nn.Conv1d, nn.Conv2d, nn.Conv3d)):
+                    continue
+                parametrizations = getattr(module, "parametrizations", None)
+                weight = getattr(parametrizations, "weight", None)
+                if weight is None or not all(hasattr(weight, key) for key in ("original0", "original1")):
+                    continue
+                g, v = weight.original0, weight.original1
+                # Per-output-filter g correspondence requires weight_norm dim=0.
+                if getattr(weight[0], "dim", None) != 0:
+                    details.append(f"{name}: filter diagnostic skipped (weight_norm dim != 0)")
+                    continue
+                values = v.detach().cpu().reshape(v.shape[0], -1)
+                norms32 = torch.linalg.vector_norm(values.float(), dim=1)
+                norms64 = torch.linalg.vector_norm(values.double(), dim=1)
+                zero = torch.where(norms64 == 0)[0].tolist()
+                small = torch.where((norms64 > 0) & (norms64 <= near_zero))[0].tolist()
+                zero32 = torch.where(norms32 == 0)[0].tolist()
+                details.append(
+                    f"{name}: v filter L2 float32 min={norms32.min().item()}, max={norms32.max().item()}; "
+                    f"float64 min={norms64.min().item()}, max={norms64.max().item()}; "
+                    f"zero_float64={zero}, near_zero_float64(<= {near_zero})={small}, zero_float32={zero32}"
+                )
+                bad = torch.zeros(v.shape[0], dtype=torch.bool)
+                if v.grad is not None:
+                    bad |= torch.isnan(v.grad.detach()).reshape(v.shape[0], -1).any(dim=1).cpu()
+                if g.grad is not None:
+                    bad |= torch.isnan(g.grad.detach()).reshape(v.shape[0], -1).any(dim=1).cpu()
+                gains = g.detach().cpu().reshape(v.shape[0], -1)
+                for index in torch.where(bad)[0].tolist():
+                    details.append(
+                        f"{name}: NaN-gradient filter={index}, "
+                        f"v_norm_float32={norms32[index].item()}, "
+                        f"v_norm_float64={norms64[index].item()}, g={gains[index].tolist()}"
+                    )
+            native_norm = torch.linalg.vector_norm(torch.stack(native_norms)).item() if native_norms else 0.0
+            precise_norm = torch.linalg.vector_norm(torch.stack(precise_norms)).item() if precise_norms else 0.0
+            if invalid_gradients:
+                diagnosis = "Invalid gradient values (NaN/Inf)"
+            elif not np.isfinite(native_norm) and np.isfinite(precise_norm):
+                diagnosis = "Gradient norm overflow: gradients finite, float64 norm finite"
+            else:
+                diagnosis = "Other clipping failure; norm overflow not confirmed"
+            raise FloatingPointError(
+                f"Gradient clipping failed: {context}: {error}\n"
+                f"{diagnosis}; native_norm={native_norm}, float64_norm={precise_norm}\n"
+                + "\n".join(details)
+            ) from error
         optimizer.step()
 
         batch_size = labels.size(0)
@@ -198,6 +287,8 @@ def train_fold(
         create_loader = create_feature_dataloader
     elif config.feature_extractor == "mediapipe":
         create_loader = create_mediapipe_dataloader
+    elif config.feature_extractor in {"combined", "combined_projection"}:
+        create_loader = create_combined_feature_dataloader
     else:
         raise ValueError(
             f"Geçersiz feature extractor: {config.feature_extractor}"
@@ -210,7 +301,7 @@ def train_fold(
         "project_root": config.project_root,
     }
 
-    if config.feature_extractor in {"efficientnet_b0", "mediapipe"}:
+    if config.feature_extractor in {"efficientnet_b0", "mediapipe", "combined", "combined_projection"}:
         loader_kwargs["frame_stride"] = config.frame_stride
         loader_kwargs["driver_balanced_sampling"] = config.driver_balanced_sampling
 
@@ -233,9 +324,7 @@ def train_fold(
         dropout=config.dropout,
     ).to(device)
 
-    optimizer = torch.optim.Adam(
-        model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
-    )
+    optimizer = create_optimizer(model, config)
     criterion = nn.CrossEntropyLoss()
 
     timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")

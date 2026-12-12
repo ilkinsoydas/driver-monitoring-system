@@ -1,4 +1,4 @@
-from torch import Tensor, nn
+from torch import Tensor, nn, cat
 from pytorch_tcn import TCN
 
 from src.models.shared_cnn import SharedCNN
@@ -29,6 +29,11 @@ class CNNTCN(nn.Module):
         elif feature_extractor == "combined":
             self.cnn = None
             self.input_dim = 1283
+        elif feature_extractor == "combined_projection":
+            self.cnn = None
+            self.input_dim = 64
+            self.cnn_projection = nn.Sequential(nn.Linear(1280, 32), nn.ReLU())
+            self.mediapipe_projection = nn.Sequential(nn.Linear(3, 32), nn.ReLU())
         else:
             raise ValueError(
                 f"Geçersiz feature extractor: {feature_extractor}"
@@ -49,5 +54,10 @@ class CNNTCN(nn.Module):
 
     def forward(self, inputs: Tensor) -> Tensor:
         features = self.cnn(inputs) if self.cnn is not None else inputs
+        if self.feature_extractor == "combined_projection":
+            features = cat([
+                self.cnn_projection(inputs[..., :1280]),
+                self.mediapipe_projection(inputs[..., 1280:]),
+            ], dim=-1)
         temporal = self.tcn(features)
         return self.classifier(temporal[:, -1, :])

@@ -9,13 +9,14 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": "mediapipe_tcn_channels_32_driver_balanced_50_frames_wd_0p001",
-    "feature_extractor": "mediapipe",
+    "experiment_name": "combined_projection_tcn_channels_32_driver_balanced_50_frames_wd_0p001_v2",
+    "feature_extractor": "combined_projection",
     "tcn_channels": 32,
     "frame_stride": 2,
     "driver_balanced_sampling": True,
     "temporal_centering": False,
     "weight_decay": 0.001,
+    "exclude_weight_norm_v_from_decay": True,
     "dropout": 0.2,
     "batch_size": 16,
     "max_epochs": 50,
@@ -139,6 +140,13 @@ def check_environment(
 )
 def train_on_modal(fold: int, experiment_config: dict):
     import torch
+    from importlib.metadata import version
+
+    print(
+        f"Fold {fold} | torch={torch.__version__} | pytorch-tcn={version('pytorch-tcn')} | "
+        f"CUDA={torch.version.cuda} | cuDNN={torch.backends.cudnn.version()}",
+        flush=True,
+    )
     from src.models.cnn_tcn.train import TrainingConfig, train_fold
 
     parameters = experiment_config.copy()
@@ -185,3 +193,15 @@ def train_all_folds():
         )
 
     print(f"Mean Macro-F1: {mean_f1:.4f} ± {std_f1:.4f}")
+
+
+@app.local_entrypoint()
+def train_single_fold(fold: int):
+    if fold not in range(4):
+        raise ValueError("fold must be between 0 and 3.")
+    result = train_on_modal.remote(fold, EXPERIMENT_CONFIG.copy())
+    print(
+        f"Fold {result['fold']} | "
+        f"Best epoch: {result['best_epoch']} | "
+        f"Macro-F1: {result['best_macro_f1']:.4f}"
+    )
