@@ -16,14 +16,14 @@ from datetime import datetime
 
 @dataclass(frozen=True)
 class TrainingConfig:
-    batch_size: int = 4
+    batch_size: int = 16 
     learning_rate: float = 0.001
-    max_epochs: int = 100
-    patience: int = 30
+    max_epochs: int = 50
+    patience: int = 15
     gradient_clip: float = 1.0
     seed: int = 42
     num_folds: int = 4
-    num_workers: int = 0
+    num_workers: int = 8
     project_root: Path = Path(".")
     output_dir: Path = Path("outputs/cnn_tcn")
 
