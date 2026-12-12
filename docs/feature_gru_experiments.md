@@ -377,6 +377,57 @@ Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation 
 
 [Fold metrikleri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_accuracy.svg) · [Pooled ROC](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_pooled_roc.svg)
 
+## MediaPipe Attention AdamW weight decay karşılaştırması
+
+Önceki CLI AdamW’yi yalnızca öğrenme hızıyla oluşturuyordu. Referansla aynı PyTorch 2.15.0 ortamında bu çağrı yeniden oluşturuldu ve parametre grubunda **0,01** weight decay doğrulandı. Eski checkpoint optimizer durumu içermediği için doğrulama önceki kaynak çağrısı, kayıtlı PyTorch sürümü ve çalışma zamanı değerine dayanıyor. [Eğitim CLI’si](../src/training/train.py) bu varsayılanı korur ve yeni koşularda değeri config ve checkpoint metadata’sına kaydeder.
+
+Weight decay **0,0**, **0,0001**, **0,001** ve **0,1** için dört fold sıfırdan eğitildi. **0,01** referansının mevcut checkpoint, epoch ve OOF kayıtları yeniden kullanıldı. EAR, MAR ve landmark maskesi, fold’a özel training scaler’ı, hidden size 32, attention boyutu 64 ve dropout 0,0 sabit kaldı. Diğer ayarlar batch 16, AdamW, learning rate 0,001, en fazla 50 epoch, patience 10, seed 42, MPS, sıfır worker ve kapalı augmentation idi. Checkpoint minimum validation loss ile seçildi.
+
+### Dört fold ortalaması ve örneklem standart sapması
+
+Yüzde metriklerinin standart sapması yüzde puan cinsindendir.
+
+| Metrik | 0,0 | 0,0001 | 0,001 | 0,01 | 0,1 |
+| --- | --- | --- | --- | --- | --- |
+| Accuracy | %69,69 ± 4,41 | %69,69 ± 4,41 | %69,69 ± 4,41 | %69,64 ± 4,36 | %69,52 ± 4,47 |
+| Precision | %70,37 ± 6,02 | %70,37 ± 6,02 | %70,37 ± 6,02 | %70,33 ± 5,99 | %70,24 ± 6,08 |
+| Recall | %63,00 ± 6,92 | %63,00 ± 6,92 | %63,00 ± 6,92 | %62,88 ± 7,19 | %62,64 ± 7,09 |
+| Specificity | %75,38 ± 8,70 | %75,38 ± 8,70 | %75,38 ± 8,70 | %75,38 ± 8,70 | %75,38 ± 8,70 |
+| F1 | 0,6625 ± 0,0513 | 0,6625 ± 0,0513 | 0,6625 ± 0,0513 | 0,6616 ± 0,0526 | 0,6599 ± 0,0530 |
+| Balanced accuracy | %69,19 ± 4,40 | %69,19 ± 4,40 | %69,19 ± 4,40 | %69,13 ± 4,37 | %69,01 ± 4,46 |
+| ROC-AUC | 0,7207 ± 0,0574 | 0,7207 ± 0,0574 | 0,7206 ± 0,0574 | 0,7203 ± 0,0575 | 0,7194 ± 0,0588 |
+| Validation loss | 0,6227 ± 0,0514 | 0,6227 ± 0,0514 | 0,6227 ± 0,0514 | 0,6227 ± 0,0513 | 0,6216 ± 0,0500 |
+| Eğitim süresi (sn) | 65,39 ± 19,33 | 65,47 ± 20,71 | 65,67 ± 20,38 | 65,99 ± 20,17 | 64,59 ± 20,90 |
+| Toplam fold süresi (sn) | 77,02 ± 22,10 | 77,02 ± 23,49 | 77,34 ± 23,13 | 77,71 ± 23,15 | 76,21 ± 23,77 |
+
+### Birleşik OOF sonuçları
+
+Her ayar aynı 1.639 validation klibini bir kez puanladı. Confusion matrix satırları gerçek sınıfı, sütunları tahmini gösterir. Sıra yorgunluk yok ve yorgunluk var şeklindedir.
+
+| Weight decay | Accuracy | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0,0 | %69,49 | %63,02 | %75,32 | 0,6617 | %69,17 | 0,7194 | `[[650, 213], [287, 489]]` |
+| 0,0001 | %69,49 | %63,02 | %75,32 | 0,6617 | %69,17 | 0,7194 | `[[650, 213], [287, 489]]` |
+| 0,001 | %69,49 | %63,02 | %75,32 | 0,6617 | %69,17 | 0,7194 | `[[650, 213], [287, 489]]` |
+| 0,01 | %69,43 | %62,89 | %75,32 | 0,6608 | %69,10 | 0,7193 | `[[650, 213], [288, 488]]` |
+| 0,1 | %69,31 | %62,63 | %75,32 | 0,6590 | %68,97 | 0,7183 | `[[650, 213], [290, 486]]` |
+
+### Overfitting
+
+Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation loss eksi train loss olarak hesaplandı. Tablo dört fold’un ortalamasını gösterir.
+
+| Weight decay | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | Validation loss artışı |
+| --- | --- | --- | --- |
+| 0,0 | -0,10 → 3,18 | 0,0383 → 0,0797 | 0,0261 |
+| 0,0001 | -0,10 → 3,18 | 0,0383 → 0,0797 | 0,0260 |
+| 0,001 | -0,10 → 3,14 | 0,0383 → 0,0796 | 0,0260 |
+| 0,01 | -0,09 → 3,19 | 0,0379 → 0,0786 | 0,0256 |
+| 0,1 | -0,16 → 2,59 | 0,0342 → 0,0696 | 0,0223 |
+
+**0,01 referans aday olarak kaldı.** 0,0, 0,0001 ve 0,001 aynı pooled confusion matrix’i verdi. Her biri referansa göre üç klipte karar değiştirdi ve bir ek doğru tahmin üretti. En yüksek pooled ROC-AUC **0,71945**, referans **0,71931** idi. 0,1 ile ortalama validation loss artışı **0,0256’dan 0,0223’e**, son accuracy farkı **3,19’dan 2,59 yüzde puana** düştü. Aynı ayarda pooled ROC-AUC **0,71826** oldu ve referansa göre iki ek yorgunluk klibi kaçırıldı. Her ayarda en iyi ve son epoch numaraları fold bazında aynı kaldı. Bu küçük farklar tek seed ve dört geliştirme fold’unda ölçüldü.
+
+[Fold metrikleri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_metrics.csv) · [Ortalamalar ve standart sapmalar](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_accuracy.svg) · [Pooled ROC](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_pooled_roc.svg)
+
 ## Deneysel sınırlılıklar
 
 - Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
