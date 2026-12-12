@@ -324,6 +324,10 @@ Pooled ROC-AUC en yüksek **32** birimde (**0,7193**), balanced accuracy en yük
 
 [Fold metrikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_accuracy.svg) · [ROC eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_confusion.svg)
 
+### Sonraki deneylerin referans adayı
+
+MediaPipe + FeatureGRU + Attention için **hidden size 32 ve dropout 0,0** referans aday olarak seçildi. Model 5.794 parametreyle, 128 birimli modele göre yaklaşık %90,3 daha küçük. Son epoch accuracy farkı **3,19** yüzde puan, 128 birimde **8,01** yüzde puandı. Bu seçim deney protokolü içindir. Model ve CLI varsayılanları korunur.
+
 ## Deneysel sınırlılıklar
 
 - Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
