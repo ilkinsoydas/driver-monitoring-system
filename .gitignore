@@ -1,11 +1,30 @@
 # Dataset
 /data/
 
+# Training outputs
+/outputs/
+
+# Model weights and formats
+*.pt
+*.pth
+*.tflite
+*.onnx
+*.ckpt
+*.safetensors
+
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 
-# Virtual environment
+# Python packaging
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
 .venv/
 venv/
 
@@ -15,28 +34,11 @@ venv/
 # macOS
 .DS_Store
 
-# Model weights and outputs
-outputs/
-*.pt
-*.pth
-
-
-
-# Additional model formats
-*.tflite
-*.onnx
-*.ckpt
-*.safetensors
-
-# Python cache
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
 # Logs
 *.log
 
-# Environment variables
+# Environment variables and credentials
 .env
 .env.*
 !.env.example
+.modal.toml
