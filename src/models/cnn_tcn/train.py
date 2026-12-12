@@ -38,6 +38,7 @@ class TrainingConfig:
     temporal_centering: bool = False
     driver_balanced_sampling: bool = False
     frame_stride: int = 1
+    weight_decay: float = 0.0
     
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
@@ -209,7 +210,7 @@ def train_fold(
         tcn_channels=config.tcn_channels,
     ).to(device)
     optimizer = torch.optim.Adam(
-        model.parameters(), lr=config.learning_rate
+        model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
     )
     criterion = nn.CrossEntropyLoss()
 
