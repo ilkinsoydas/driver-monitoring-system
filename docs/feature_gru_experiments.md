@@ -223,6 +223,59 @@ Histogram ve KDE görsel olarak bütün geçerli karelerin birleşik P99’una k
 
 [Histogram, boxplot ve yoğunluk](../outputs/mediapipe-ear-mar-x5i4orn1/class_distributions.svg) · [Sürücü dağılımları](../outputs/mediapipe-ear-mar-x5i4orn1/driver_distributions.svg) · [Sınıfların zamansal profilleri](../outputs/mediapipe-ear-mar-x5i4orn1/temporal_class_profiles.svg) · [Örnek kliplerin zaman serileri](../outputs/mediapipe-ear-mar-x5i4orn1/temporal_clip_examples.svg) · [Klip istatistikleri](../outputs/mediapipe-ear-mar-x5i4orn1/clip_statistics.csv) · [Sürücü içi karşılaştırma](../outputs/mediapipe-ear-mar-x5i4orn1/within_driver_comparison.csv)
 
+## MediaPipe pooling karşılaştırması
+
+Aynı EAR, MAR ve landmark geçerlilik sütunlarıyla Last ve Mean dört fold’da sıfırdan eğitildi. Attention referansı için mevcut checkpoint’ler, eğitim günlükleri ve OOF tahminleri kullanıldı. Üç yöntem aynı fold ayrımını, training-only normalizasyonu, 128 gizli boyutu, batch 16, learning rate 0,001, AdamW, 50 epoch üst sınırı, patience 10, seed 42, MPS, sıfır worker ve kapalı augmentation ayarlarını paylaşıyor. Checkpoint ölçütü minimum validation loss.
+
+### Fold ortalaması ve örneklem standart sapması
+
+Yüzde metriklerinde standart sapma yüzde puandır. Eğitim süresi fold başına training fazlarının toplamıdır.
+
+| Metrik | Last | Mean | Attention |
+| --- | --- | --- | --- |
+| Accuracy | %65,97 ± 8,19 | %66,02 ± 7,63 | %69,04 ± 4,50 |
+| Precision | %69,52 ± 12,23 | %71,59 ± 13,21 | %70,74 ± 10,38 |
+| Recall | %52,14 ± 10,38 | %49,09 ± 12,20 | %64,14 ± 11,54 |
+| Specificity | %78,35 ± 11,55 | %81,41 ± 11,89 | %73,08 ± 17,24 |
+| F1 | 0,5914 ± 0,0927 | 0,5746 ± 0,1022 | 0,6607 ± 0,0417 |
+| Balanced accuracy | %65,24 ± 7,88 | %65,25 ± 7,24 | %68,61 ± 3,99 |
+| ROC-AUC | 0,7061 ± 0,0865 | 0,7005 ± 0,0785 | 0,7218 ± 0,0509 |
+| Validation loss | 0,6271 ± 0,0533 | 0,6235 ± 0,0538 | 0,6221 ± 0,0394 |
+| Eğitim süresi (sn) | 56,09 ± 18,39 | 43,22 ± 17,10 | 59,54 ± 5,30 |
+
+### Birleşik OOF sonuçları
+
+Her satır 1.639 klibi kapsar. Confusion matrix sınıf sırası yorgunluk yok ve yorgunluk var şeklindedir. Satırlar gerçek sınıfı, sütunlar tahmini gösterir.
+
+| Pooling | Accuracy | Precision | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Last | %65,83 | %68,06 | %52,45 | %77,87 | 0,5924 | %65,16 | 0,7064 | `[[672, 191], [369, 407]]` |
+| Mean | %65,83 | %69,57 | %49,48 | %80,53 | 0,5783 | %65,01 | 0,7019 | `[[695, 168], [392, 384]]` |
+| Attention | %68,70 | %67,70 | %64,82 | %72,19 | 0,6623 | %68,50 | 0,7157 | `[[623, 240], [273, 503]]` |
+
+### Overfitting
+
+Accuracy farkı train accuracy eksi validation accuracy olarak hesaplandı. Birim yüzde puan. Loss değişimi son epoch eksi en iyi checkpoint değeridir.
+
+| Pooling | Fold | En iyi / son epoch | Accuracy farkı en iyi → son | Train loss değişimi | Val loss değişimi |
+| --- | --- | --- | --- | --- | --- |
+| Last | 0 | 5 / 15 | 12,80 → 12,89 | -0,0320 | 0,0342 |
+| Last | 1 | 16 / 26 | -1,09 → 3,71 | -0,0507 | 0,0208 |
+| Last | 2 | 15 / 25 | -9,48 → -2,32 | -0,0647 | 0,0452 |
+| Last | 3 | 24 / 34 | 0,27 → 4,04 | -0,0115 | 0,0216 |
+| Mean | 0 | 1 / 11 | 8,00 → 12,47 | -0,0472 | 0,0407 |
+| Mean | 1 | 9 / 19 | -0,25 → 6,42 | -0,0405 | 0,0542 |
+| Mean | 2 | 6 / 16 | -11,23 → -9,02 | -0,0201 | 0,0327 |
+| Mean | 3 | 19 / 29 | -0,70 → 1,39 | -0,0275 | 0,0253 |
+| Attention | 0 | 16 / 26 | 3,79 → 12,03 | -0,0396 | 0,0886 |
+| Attention | 1 | 20 / 30 | 8,95 → 12,50 | -0,0530 | 0,0475 |
+| Attention | 2 | 17 / 27 | -4,95 → 2,45 | -0,0347 | 0,0540 |
+| Attention | 3 | 13 / 23 | -0,66 → 5,04 | -0,0494 | 0,0495 |
+
+Pooled ROC-AUC en yüksek **Attention** modelinde (**0,7157**), pooled balanced accuracy en yüksek **Attention** modelinde (**%68,50**) ölçüldü. Ortalama train–validation accuracy farkı en iyi checkpoint’ten son epoch’a Last için 0,63 → 4,58 yüzde puan, Mean için -1,04 → 2,82 yüzde puan, Attention için 1,79 → 8,01 yüzde puan oldu. Validation loss artışı ve training loss düşüşü birlikte değerlendirildi. Bu farklılıklar yalnızca mevcut sürücü bazlı validation fold’larına aittir.
+
+[Fold metrikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooled_metrics.csv) · [Pooled ROC](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_confusion.svg) · [Loss eğrileri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_accuracy.svg)
+
 ## Deneysel sınırlılıklar
 
 - Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
