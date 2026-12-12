@@ -5,6 +5,7 @@ import csv
 import json
 import statistics
 import tempfile
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from pathlib import Path
 from typing import Literal
@@ -22,6 +23,7 @@ CLASSES = ("not drowsiness", "drowsiness")
 CAM_FRAMES = (0, 24, 49, 74, 89, 94, 99)
 FEATURE_FRAMES = (0, 49, 99)
 TAIL_WINDOWS = (1, 5, 10, 20)
+Pooling = Literal["last", "mean", "attention"]
 
 
 def select_examples(predictions: list[dict]) -> list[dict]:
@@ -173,7 +175,7 @@ def analyze_clip(model: CNNGRU, clip: Tensor, row: dict, fold: int, directory: P
 
 
 def load_checkpoint(
-    fold: int, checkpoint: Path, pooling: Literal["last", "mean"] = "last"
+    fold: int, checkpoint: Path, pooling: Pooling = "last"
 ) -> tuple[CNNGRU, int]:
     config = json.loads(checkpoint.with_name("config.json").read_text())
     if config["fold"] != fold or config["model"] != "cnngru" or config.get("augment") or config.get("max_batches"):
@@ -234,7 +236,7 @@ def run_fold(fold: int, checkpoint: Path, args: argparse.Namespace, directory: P
     })
 
 
-def temporal_sensitivity(model: CNNGRU, clips: Tensor) -> tuple[Tensor, Tensor]:
+def temporal_sensitivity(model: CNNGRU, clips: Tensor) -> tuple[Tensor, Tensor, Tensor | None]:
     """Measure derivatives of each predicted clip logit at the final CNN block."""
     activations: list[Tensor] = []
 
@@ -246,7 +248,10 @@ def temporal_sensitivity(model: CNNGRU, clips: Tensor) -> tuple[Tensor, Tensor]:
     hook = block.register_forward_hook(capture)
     try:
         with torch.enable_grad():
-            logits = model(clips)
+            if model.pooling == "attention":
+                logits, weights = model.forward_with_attention(clips)
+            else:
+                logits, weights = model(clips), None
             predictions = logits.argmax(dim=1)
             targets = logits.gather(1, predictions[:, None])
             gradient, = torch.autograd.grad(targets.sum(), activations[0])
@@ -257,16 +262,71 @@ def temporal_sensitivity(model: CNNGRU, clips: Tensor) -> tuple[Tensor, Tensor]:
     totals = scores.sum(dim=1, keepdim=True)
     if not torch.isfinite(scores).all() or (totals <= 0).any():
         raise ValueError("Cannot normalize a non-finite or all-zero temporal gradient")
-    return scores / totals, predictions
+    return scores / totals, logits.detach(), weights.detach() if weights is not None else None
+
+
+def attention_entropy(weights: Tensor) -> Tensor:
+    """Return per-clip Shannon entropy in nats, including exact zero weights."""
+    return -torch.special.xlogy(weights, weights).sum(dim=1)
+
+
+def classification_metrics(rows: list[dict]) -> dict:
+    counts = Counter((row["truth"], row["prediction"]) for row in rows)
+    tn, fp, fn, tp = (counts[truth, pred] for truth in CLASSES for pred in CLASSES)
+    positive = [row["drowsiness_probability"] for row in rows if row["truth"] == CLASSES[1]]
+    negative = sorted(row["drowsiness_probability"] for row in rows if row["truth"] == CLASSES[0])
+    specificity = tn / (tn + fp) if negative else None
+    sensitivity = tp / (tp + fn) if positive else None
+    auc = None
+    balanced_accuracy = None
+    if positive and negative:
+        # AUC is the probability a positive outranks a negative, with ties worth one half.
+        wins = sum(
+            (bisect_left(negative, score) + bisect_right(negative, score)) / 2
+            for score in positive
+        )
+        auc = wins / (len(positive) * len(negative))
+        balanced_accuracy = (specificity + sensitivity) / 2
+    return {
+        "tn": tn, "fp": fp, "fn": fn, "tp": tp, "specificity": specificity,
+        "sensitivity": sensitivity, "balanced_accuracy": balanced_accuracy, "roc_auc": auc,
+    }
+
+
+def save_profiles(
+    directory: Path, stem: str, curves: dict[str, list[float]], ylabel: str, title: str
+) -> None:
+    write_csv(directory / f"{stem}.csv", [
+        {"frame_index": frame, **{name: values[frame] for name, values in curves.items()}}
+        for frame in range(len(next(iter(curves.values()))))
+    ])
+    fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
+    for name, values in curves.items():
+        ax.plot(range(len(values)), [100 * value for value in values],
+                label=name.replace("_", " ").title())
+    ax.set(xlabel="Frame index (zero-based)", ylabel=ylabel, title=title)
+    ax.legend()
+    fig.savefig(directory / f"{stem}.svg")
+    plt.close(fig)
+
+
+def mean_by_correctness(profiles: Tensor, rows: list[dict]) -> dict[str, list[float]]:
+    correct = torch.tensor([row["correct"] for row in rows])
+    curves = {"all": profiles.mean(dim=0).tolist()}
+    for name, mask in (("correct", correct), ("incorrect", ~correct)):
+        if mask.any():
+            curves[name] = profiles[mask].mean(dim=0).tolist()
+    return curves
 
 
 def run_temporal(
-    checkpoints: list[tuple[str, int, Path, Literal["last", "mean"]]],
+    checkpoints: list[tuple[str, int, Path, Pooling]],
     args: argparse.Namespace,
     directory: Path,
 ) -> None:
     clip_rows = {}
     run_profiles = {}
+    attention_profiles = None
     runs = []
     for name, fold, checkpoint, pooling in checkpoints:
         model, epoch = load_checkpoint(fold, checkpoint, pooling)
@@ -276,19 +336,42 @@ def run_temporal(
             project_root=args.project_root,
         )
         profiles = []
+        attention_batches = []
         rows = []
         for clips, labels in tqdm(loader, desc=f"{name} temporal sensitivity", unit="batch"):
-            profile, predictions = temporal_sensitivity(model, clips)
+            profile, logits, weights = temporal_sensitivity(model, clips)
             profiles.append(profile)
+            probabilities = logits.softmax(dim=1)[:, 1].tolist()
+            predictions = logits.argmax(dim=1).tolist()
+            attention_fields = [{} for _ in labels]
+            if weights is not None:
+                weights = weights.double()
+                if not torch.isfinite(weights).all() or not torch.allclose(
+                    weights.sum(dim=1), torch.ones(len(weights), dtype=weights.dtype)
+                ):
+                    raise ValueError("Invalid attention weight distribution")
+                attention_batches.append(weights)
+                tails = [weights[:, -window:].sum(dim=1).tolist() for window in TAIL_WINDOWS]
+                attention_fields = [
+                    {"attention_entropy_nats": entropy,
+                     **{f"attention_last_{window}": share for window, share in zip(TAIL_WINDOWS, tail)}}
+                    for entropy, *tail in zip(attention_entropy(weights).tolist(), *tails)
+                ]
             shares = [profile[:, -window:].sum(dim=1).tolist() for window in TAIL_WINDOWS]
-            for label, prediction, *tail in zip(labels.tolist(), predictions.tolist(), *shares):
+            for label, prediction, probability, fields, *tail in zip(
+                labels.tolist(), predictions, probabilities, attention_fields, *shares
+            ):
                 sample = loader.dataset.samples[len(rows)]
                 rows.append({
                     "fold": fold, "video": str(sample.path.relative_to(args.project_root.resolve())),
                     "truth": CLASSES[label], "prediction": CLASSES[prediction],
                     "correct": label == prediction,
+                    "drowsiness_probability": probability,
                     **{f"last_{window}": share for window, share in zip(TAIL_WINDOWS, tail)},
+                    **fields,
                 })
+        if attention_batches:
+            attention_profiles = torch.cat(attention_batches)
         run_profiles[name] = torch.cat(profiles)
         clip_rows[name] = rows
         write_csv(directory / f"{name}_clips.csv", rows)
@@ -321,9 +404,10 @@ def run_temporal(
         curves["pooled"] = torch.cat(list(run_profiles.values())).mean(dim=0).tolist()
     else:
         baseline, mean = clip_rows["baseline_last"], clip_rows["mean_pooling"]
-        if ([(row["video"], row["truth"]) for row in baseline]
-                != [(row["video"], row["truth"]) for row in mean]):
-            raise ValueError("Pooling comparison requires the same validation clips in the same order")
+        reference = [(row["video"], row["truth"]) for row in baseline]
+        for rows in clip_rows.values():
+            if [(row["video"], row["truth"]) for row in rows] != reference:
+                raise ValueError("Pooling comparison requires the same validation clips in the same order")
         comparison = []
         for window in TAIL_WINDOWS:
             key = f"last_{window}"
@@ -335,19 +419,43 @@ def run_temporal(
                 "mean_pooling_percent": 100 * mean_mean,
                 "difference_percentage_points": 100 * (mean_mean - last_mean),
             })
+            if attention_profiles is not None:
+                comparison[-1]["attention_gradient_percent"] = 100 * statistics.mean(
+                    row[key] for row in clip_rows["attention_pooling"]
+                )
+                comparison[-1]["attention_weight_percent"] = 100 * statistics.mean(
+                    row[f"attention_{key}"] for row in clip_rows["attention_pooling"]
+                )
         write_csv(directory / "pooling_comparison.csv", comparison)
-    write_csv(directory / "mean_temporal_profile.csv", [
-        {"frame_index": frame, **{name: values[frame] for name, values in curves.items()}}
-        for frame in range(len(next(iter(curves.values()))))
-    ])
-    fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
-    for name, values in curves.items():
-        ax.plot(range(len(values)), [100 * value for value in values], label=name.replace("_", " ").title())
-    ax.set(xlabel="Frame index (zero-based)", ylabel="Mean share of clip sensitivity (%)",
-           title="CNNGRU temporal gradient sensitivity on validation clips")
-    ax.legend()
-    fig.savefig(directory / "mean_temporal_profile.svg")
-    plt.close(fig)
+
+    save_profiles(directory, "mean_temporal_profile", curves, "Mean sensitivity share (%)",
+                  "CNNGRU temporal gradient sensitivity on validation clips")
+    if attention_profiles is not None:
+        rows = clip_rows["attention_pooling"]
+        save_profiles(directory, "mean_attention_weights", mean_by_correctness(attention_profiles, rows),
+                      "Mean attention weight (%)", "CNNGRU temporal attention weights")
+        attention_summary = []
+        for group in ("all", True, False):
+            subset = [row for row in rows if group == "all" or row["correct"] == group]
+            for metric in ("attention_entropy_nats", *(f"attention_last_{i}" for i in TAIL_WINDOWS)):
+                values = [row[metric] for row in subset]
+                attention_summary.append({
+                    "correct": group, "metric": metric, "clips": len(values),
+                    "mean": statistics.mean(values) if values else None,
+                    "median": statistics.median(values) if values else None,
+                    "sample_std": statistics.stdev(values) if len(values) > 1 else None,
+                })
+        write_csv(directory / "attention_statistics.csv", attention_summary)
+        write_csv(directory / "classification_metrics.csv", [
+            {"run": name, **classification_metrics(rows)} for name, rows in clip_rows.items()
+        ])
+        grouped = {name: mean_by_correctness(profile, clip_rows[name])
+                   for name, profile in run_profiles.items()}
+        for group in ("correct", "incorrect"):
+            group_curves = {name: profiles[group] for name, profiles in grouped.items() if group in profiles}
+            if group_curves:
+                save_profiles(directory, f"mean_temporal_profile_{group}", group_curves,
+                              "Mean sensitivity share (%)", f"CNNGRU gradients | {group} predictions")
     write_json(directory / "temporal_summary.json", {
         "runs": runs, "target": "predicted clip logit",
         "gradient": "mean absolute derivative over channels and positions of the final CNN block",
@@ -364,11 +472,14 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--temporal-only", action="store_true", help="Analyze all validation clips without PNGs")
     parser.add_argument("--compare-mean", type=Path, help="Compare Fold 0 baseline with this mean pooling best.pt")
+    parser.add_argument("--compare-attention", type=Path, help="Include this Fold 0 attention best.pt")
     args = parser.parse_args()
     if args.compare_mean is not None and (not args.temporal_only or args.fold_1 is not None):
         parser.error("--compare-mean requires --temporal-only and uses only Fold 0")
     if args.compare_mean is None and args.fold_1 is None:
         parser.error("--fold-1 is required unless comparing Fold 0 pooling methods")
+    if args.compare_attention is not None and args.compare_mean is None:
+        parser.error("--compare-attention requires --compare-mean")
     torch.set_num_threads(4)
     output = args.project_root / "outputs"
     output.mkdir(parents=True, exist_ok=True)
@@ -377,11 +488,15 @@ def main() -> None:
         mode = "pooling-temporal"
     directory = Path(tempfile.mkdtemp(prefix=f"cnngru-{mode}-", dir=output))
     print(f"Results: {directory.resolve()}", flush=True)
-    checkpoints = [(f"fold_{fold}", fold, path, "last")
-                   for fold, path in enumerate((args.fold_0, args.fold_1)) if path is not None]
+    checkpoints: list[tuple[str, int, Path, Pooling]] = [
+        (f"fold_{fold}", fold, path, "last")
+        for fold, path in enumerate((args.fold_0, args.fold_1)) if path is not None
+    ]
     if args.compare_mean is not None:
         checkpoints = [("baseline_last", 0, args.fold_0, "last"),
                        ("mean_pooling", 0, args.compare_mean, "mean")]
+    if args.compare_attention is not None:
+        checkpoints.append(("attention_pooling", 0, args.compare_attention, "attention"))
     if args.temporal_only:
         run_temporal(checkpoints, args, directory)
         return
