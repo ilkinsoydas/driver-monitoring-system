@@ -14,6 +14,8 @@ import csv
 import json
 from datetime import datetime
 
+from src.data.feature_dataset import create_feature_dataloader
+
 @dataclass(frozen=True)
 class TrainingConfig:
     batch_size: int = 16 
@@ -26,7 +28,9 @@ class TrainingConfig:
     num_workers: int = 8
     project_root: Path = Path(".")
     output_dir: Path = Path("outputs/cnn_tcn")
-
+    feature_extractor: str = "shared_cnn"
+    tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64)
+    
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
     np.random.seed(seed)
@@ -112,20 +116,37 @@ def train_fold(
 ) -> dict:
     set_seed(config.seed)
 
-    train_loader = create_video_dataloader(
-        "train", fold=fold,
-        batch_size=config.batch_size,
-        num_workers=config.num_workers,
-        project_root=config.project_root,
-    )
-    validation_loader = create_video_dataloader(
-        "validation", fold=fold,
+    if config.feature_extractor == "shared_cnn":
+        create_loader = create_video_dataloader
+
+    elif config.feature_extractor == "efficientnet_b0":
+        create_loader = create_feature_dataloader
+
+    else:
+        raise ValueError(
+            f"Geçersiz feature extractor: {config.feature_extractor}"
+        )
+
+    train_loader = create_loader(
+        "train",
+        fold=fold,
         batch_size=config.batch_size,
         num_workers=config.num_workers,
         project_root=config.project_root,
     )
 
-    model = CNNTCN().to(device)
+    validation_loader = create_loader(
+        "validation",
+        fold=fold,
+        batch_size=config.batch_size,
+        num_workers=config.num_workers,
+        project_root=config.project_root,
+    )
+
+    model = CNNTCN(
+        feature_extractor=config.feature_extractor,
+        tcn_channels=config.tcn_channels,
+    ).to(device)
     optimizer = torch.optim.Adam(
         model.parameters(), lr=config.learning_rate
     )
@@ -155,7 +176,8 @@ def train_fold(
 
     run_config["model"] = {
         "name": type(model).__name__,
-        "cnn_output_dim": model.cnn.output_dim,
+        "feature_extractor": model.feature_extractor,
+        "tcn_input_dim": model.input_dim,
         "tcn_channels": [block.conv1.out_channels for block in blocks],
         "kernel_size": blocks[0].conv1.kernel_size[0],
         "dilations": list(model.tcn.dilations),

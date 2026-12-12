@@ -3,63 +3,44 @@ from pytorch_tcn import TCN
 
 from src.models.shared_cnn import SharedCNN
 
+
 class CNNTCN(nn.Module):
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        feature_extractor: str = "shared_cnn",
+        tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64),
+    ) -> None:
         super().__init__()
-        
-        self.cnn = SharedCNN()
+        if len(tcn_channels) != 5 or any(c <= 0 for c in tcn_channels):
+            raise ValueError("Beş pozitif kanal değeri girilmelidir.")
+
+        self.feature_extractor = feature_extractor
+
+        if feature_extractor == "shared_cnn":
+            self.cnn = SharedCNN()
+            self.input_dim = self.cnn.output_dim
+        elif feature_extractor == "efficientnet_b0":
+            self.cnn = None
+            self.input_dim = 1280
+        else:
+            raise ValueError(
+                f"Geçersiz feature extractor: {feature_extractor}"
+            )
+
         self.tcn = TCN(
-            num_inputs=self.cnn.output_dim,
-            num_channels=[64, 64, 64, 64, 64],
+            num_inputs=self.input_dim,
+            num_channels=list(tcn_channels),
             kernel_size=3,
             dilations=[1, 2, 4, 8, 16],
             dropout=0.2,
             causal=True,
-            activation='relu',
+            activation="relu",
             use_norm="weight_norm",
             input_shape="NLC",
         )
-        self.classifier = nn.Linear(64, 2)
-    
-    def forward(self, clips: Tensor) -> Tensor:
-        features = self.cnn(clips)           
-        temporal = self.tcn(features)        
-        return self.classifier(temporal[:, -1, :])  
-    
-if __name__ == "__main__":
-    import torch
+        self.classifier = nn.Linear(tcn_channels[-1], 2)
 
-    torch.manual_seed(42)
-
-    model = CNNTCN()
-    clips = torch.rand(1, 100, 3, 224, 224)
-    labels = torch.tensor([1], dtype=torch.long)
-
-    logits = model(clips)
-    assert logits.shape == (1, 2)
-    assert torch.isfinite(logits).all()
-
-    loss = nn.CrossEntropyLoss()(logits, labels)
-    assert torch.isfinite(loss)
-    loss.backward()
-
-    for name, module in [
-        ("CNN", model.cnn),
-        ("TCN", model.tcn),
-        ("Classifier", model.classifier),
-    ]:
-        gradients = [
-            parameter.grad
-            for parameter in module.parameters()
-            if parameter.requires_grad
-        ]
-        assert all(
-            gradient is not None and torch.isfinite(gradient).all()
-            for gradient in gradients
-        )
-        assert sum(gradient.abs().sum().item() for gradient in gradients) > 0
-        print(f"{name}: gradyan akışı doğrulandı.")
-
-    print("Giriş:", tuple(clips.shape))
-    print("Çıkış:", tuple(logits.shape))
-    print("Loss:", loss.item())
+    def forward(self, inputs: Tensor) -> Tensor:
+        features = self.cnn(inputs) if self.cnn is not None else inputs
+        temporal = self.tcn(features)
+        return self.classifier(temporal[:, -1, :])

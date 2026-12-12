@@ -14,6 +14,7 @@ image = (
         "torch",
         "pytorch-tcn",
         "numpy",
+        "pandas",
         "scikit-learn",
         "opencv-python-headless",
     )
@@ -123,10 +124,12 @@ def check_environment(
 )
 def train_on_modal(
     fold: int = 0,
-    max_epochs: int = 100,
+    max_epochs: int = 50,
     experiment_name: str = "baseline",
-    batch_size: int = 64,
-    num_workers: int = 0,
+    batch_size: int = 16,
+    num_workers: int = 8,
+    feature_extractor: str = "shared_cnn",
+    tcn_channels: int = 64,
 ):
     import torch
     from src.models.cnn_tcn.train import TrainingConfig, train_fold
@@ -136,6 +139,8 @@ def train_on_modal(
         max_epochs=max_epochs,
         batch_size=batch_size,
         num_workers=num_workers,
+        feature_extractor=feature_extractor,
+        tcn_channels=(tcn_channels,) * 5,
     )
 
     result = train_fold(
@@ -155,10 +160,20 @@ def train_all_folds(
     experiment_name: str = "baseline",
     batch_size: int = 16,
     num_workers: int = 8,
+    feature_extractor: str = "shared_cnn",
+    tcn_channels: int = 64,
 ):
     results = list(
         train_on_modal.starmap([
-            (fold, max_epochs, experiment_name, batch_size, num_workers)
+            (
+                fold,
+                max_epochs,
+                experiment_name,
+                batch_size,
+                num_workers,
+                feature_extractor,
+                tcn_channels,
+            )
             for fold in range(4)
         ])
     )
