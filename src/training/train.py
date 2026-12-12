@@ -14,14 +14,13 @@ from torch import nn
 from tqdm import tqdm
 
 from src.data import create_video_dataloader
+from src.data.feature_dataset import FEATURE_DIMS, create_feature_dataloader
 from src.models import CNNGRU
+from src.models.feature_gru import FeatureGRU
 
 from .augmentation import VideoAugmentation
 from .engine import run_phase, synchronize
 from .reporting import save_comparison, save_fold_plots, write_csv, write_json
-
-MODELS = {"cnngru": CNNGRU}
-
 
 def positive_int(value: str) -> int:
     number = int(value)
@@ -32,7 +31,8 @@ def positive_int(value: str) -> int:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", choices=MODELS, default="cnngru")
+    parser.add_argument("--model", choices=("cnngru", "featuregru"), default="cnngru")
+    parser.add_argument("--feature-mode", choices=FEATURE_DIMS)
     parser.add_argument("--fold", type=int, choices=range(4), nargs="+", default=list(range(4)))
     parser.add_argument("--epochs", type=positive_int, default=30)
     parser.add_argument("--batch-size", type=positive_int, default=2)
@@ -49,6 +49,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-root", default="outputs")
     parser.add_argument("--max-batches", type=positive_int, help="Limit each phase for smoke tests")
     args = parser.parse_args()
+    if args.model == "featuregru":
+        if args.augment or args.cnn != "original":
+            parser.error("featuregru consumes cached features and does not use --augment or --cnn v2")
+        args.feature_mode = args.feature_mode or "mediapipe"
+    elif args.feature_mode is not None:
+        parser.error("--feature-mode requires --model featuregru")
     if len(set(args.fold)) != len(args.fold):
         parser.error("folds must be unique")
     if args.num_workers < 0:
@@ -106,14 +112,20 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
         "num_workers": args.num_workers,
         "project_root": args.project_root,
     }
-    train = create_video_dataloader("train", **loader_options)
-    validation = create_video_dataloader("validation", **loader_options)
+    if args.model == "featuregru":
+        train = create_feature_dataloader("train", mode=args.feature_mode, **loader_options)
+        validation = create_feature_dataloader("validation", mode=args.feature_mode, **loader_options)
+        model = FeatureGRU(FEATURE_DIMS[args.feature_mode], args.hidden_size, pooling=args.pooling)
+    else:
+        train = create_video_dataloader("train", **loader_options)
+        validation = create_video_dataloader("validation", **loader_options)
+        model = CNNGRU(hidden_size=args.hidden_size, pooling=args.pooling, cnn=args.cnn)
     train_paths = {sample.path for sample in train.dataset.samples}
     validation_paths = {sample.path for sample in validation.dataset.samples}
     if train_paths & validation_paths:
         raise ValueError(f"Data leakage: a processed video path appears in both sets for fold {fold}")
 
-    model = MODELS[args.model](hidden_size=args.hidden_size, pooling=args.pooling, cnn=args.cnn).to(device)
+    model.to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     criterion = nn.CrossEntropyLoss()
     augmentation = VideoAugmentation(seed=args.seed) if args.augment else None
@@ -169,6 +181,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
             torch.save({"epoch": epoch, "validation_loss": valid.loss,
                         "pooling": args.pooling,
                         "cnn": args.cnn,
+                        "feature_mode": args.feature_mode,
                         "model_state_dict": model.state_dict()}, temporary)
             temporary.replace(checkpoint)
             tqdm.write(f"Fold {fold} | best checkpoint saved at epoch {epoch}: {checkpoint}")
@@ -220,6 +233,8 @@ def main() -> None:
     mode = "smoke" if args.max_batches is not None else "cv"
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     model_name = args.model if args.pooling == "last" else f"{args.model}-{args.pooling}"
+    if args.feature_mode is not None:
+        model_name += f"-{args.feature_mode}"
     if args.cnn != "original":
         model_name += f"-{args.cnn}"
     if args.augment:

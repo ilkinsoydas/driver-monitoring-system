@@ -1,0 +1,120 @@
+import csv
+import hashlib
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import torch
+from torch import nn
+
+from src.data.feature_dataset import FEATURE_DIMS, FeatureDataset
+from src.models.feature_gru import FeatureGRU
+from src.training.train import parse_args
+
+
+class FeatureDatasetTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.mp_index = []
+        self.eff_index = []
+        splits, report = [], []
+        for fold, (name, level) in enumerate((("not drowsiness", 2.), ("drowsiness", 100.))):
+            video = f"{name}/same.mp4"
+            driver = f"S{fold}"
+            splits.append({"göreli dosya yolu": video, "sınıf": name, "driver_id": driver,
+                           "önerilen çekim grubu": driver, "fold": fold, "split": "train_val"})
+            report.append({"video_path": video, "quality_status": "passed", "error": ""})
+
+            suffix = Path(video).with_suffix(".npy")
+            cache = self.root / "data/efficientnet_b0_features/efficientnet_b0" / suffix
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            np.save(cache, np.full((100, 1280), level, dtype=np.float32))
+            self.eff_index.append({"video_path": video, "class": name, "driver_id": driver,
+                                   "fold": fold, "split": "train_val",
+                                   "feature_path": f"data/features/efficientnet_b0/{suffix}"})
+
+            filename = hashlib.sha256(video.encode()).hexdigest() + ".npz"
+            relative = Path("feature_cache/version") / filename
+            target = self.root / "data/mediapipe_features" / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            values = np.full(100, level)
+            values[-1] = np.nan
+            np.savez(target, video_id=np.repeat(video, 100), frame=np.arange(100),
+                     time_s=np.arange(100) / 10, ear_mean=values, mar=values + 1,
+                     landmark_ok=np.isfinite(values), source_sha="source", version="version")
+            self.mp_index.append({"video_id": video, "fold": fold, "source_sha": "source",
+                                  "path": relative.as_posix()})
+
+        self.write("data/metadata/data_splits.csv", splits)
+        self.write("data/metadata/preprocessing_results.csv", report)
+        self.write("data/efficientnet_b0_features/index.csv", self.eff_index)
+        self.write("data/mediapipe_features/index.csv", self.mp_index, ",")
+
+    def write(self, name: str, rows: list[dict], delimiter: str = ";") -> None:
+        target = self.root / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("w", encoding="utf-8", newline="") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(rows[0]), delimiter=delimiter)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def test_modes_legacy_paths_and_fold_only_scaling(self) -> None:
+        for mode, dim in FEATURE_DIMS.items():
+            with self.subTest(mode=mode):
+                train = FeatureDataset("train", 1, mode, project_root=self.root)
+                validation = FeatureDataset("validation", 1, mode, project_root=self.root)
+                train_x, train_y = train[0]
+                val_x, val_y = validation[0]
+                self.assertEqual((train_y, val_y), (0, 1))
+                self.assertEqual(val_x.shape, (100, dim))
+                if mode != "mediapipe":
+                    torch.testing.assert_close(val_x[:, :1280], torch.full((100, 1280), 100.))
+                if mode != "efficientnet":
+                    np.testing.assert_array_equal(validation.scaler[0], [2., 3.])
+                    torch.testing.assert_close(train_x[0, -3:], torch.tensor([0., 0., 1.]))
+                    torch.testing.assert_close(val_x[0, -3:], torch.tensor([98., 98., 1.]))
+                    torch.testing.assert_close(val_x[-1, -3:], torch.zeros(3))
+
+    def test_fusion_rejects_missing_exact_id_and_fold_mismatch(self) -> None:
+        self.mp_index[1]["fold"] = 0
+        self.write("data/mediapipe_features/index.csv", self.mp_index, ",")
+        with self.assertRaisesRegex(ValueError, "MediaPipe metadata mismatch"):
+            FeatureDataset("train", 1, "fusion", project_root=self.root)
+        self.mp_index[1]["video_id"] = "drowsiness/other.mp4"
+        self.write("data/mediapipe_features/index.csv", self.mp_index, ",")
+        with self.assertRaisesRegex(ValueError, "cache IDs"):
+            FeatureDataset("train", 1, "fusion", project_root=self.root)
+
+
+class FeatureGRUTests(unittest.TestCase):
+    def test_forward_backward_and_parameter_counts_for_all_modes_and_pooling(self) -> None:
+        for dim in FEATURE_DIMS.values():
+            for pooling in ("last", "mean", "attention"):
+                with self.subTest(dim=dim, pooling=pooling):
+                    model = FeatureGRU(dim, pooling=pooling)
+                    result = model(torch.rand(2, 4, dim))
+                    self.assertEqual(result.shape, (2, 2))
+                    expected = 3 * 128 * (dim + 128 + 2) + 258
+                    if pooling == "attention":
+                        expected += 8320
+                    self.assertEqual(sum(p.numel() for p in model.parameters()), expected)
+                    nn.CrossEntropyLoss()(result, torch.tensor([0, 1])).backward()
+                    for parameter in model.parameters():
+                        self.assertIsNotNone(parameter.grad)
+                        self.assertTrue(torch.isfinite(parameter.grad).all().item())
+
+    def test_cli_preserves_default_and_accepts_feature_mode(self) -> None:
+        with patch("sys.argv", ["train", "--cnn", "v2", "--pooling", "attention"]):
+            args = parse_args()
+            self.assertEqual((args.model, args.cnn, args.feature_mode), ("cnngru", "v2", None))
+        with patch("sys.argv", ["train", "--model", "featuregru", "--feature-mode", "fusion"]):
+            args = parse_args()
+            self.assertEqual((args.model, args.feature_mode, args.pooling), ("featuregru", "fusion", "last"))
+
+
+if __name__ == "__main__":
+    unittest.main()
