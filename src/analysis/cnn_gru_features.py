@@ -1,0 +1,359 @@
+"""Analyze CNNGRU baseline checkpoints with validation feature maps and Grad-CAM."""
+
+import argparse
+import csv
+import json
+import statistics
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+import torch
+from torch import Tensor, nn
+from torch.nn import functional as F
+from tqdm import tqdm
+
+from src.data import create_video_dataloader
+from src.models import CNNGRU
+from src.training.reporting import plt, write_csv, write_json
+
+CLASSES = ("not drowsiness", "drowsiness")
+CAM_FRAMES = (0, 24, 49, 74, 89, 94, 99)
+FEATURE_FRAMES = (0, 49, 99)
+TAIL_WINDOWS = (1, 5, 10, 20)
+
+
+def select_examples(predictions: list[dict]) -> list[dict]:
+    """Choose one median-confidence example per confusion cell, preferring distinct drivers."""
+    chosen = []
+    drivers = set()
+    for truth in range(2):
+        for prediction in (truth, 1 - truth):
+            candidates = [
+                row for row in predictions
+                if row["truth"] == truth and row["prediction"] == prediction
+            ]
+            if not candidates:
+                raise ValueError(f"No validation clips with truth={truth}, prediction={prediction}")
+            midpoint = statistics.median(row["probability"] for row in candidates)
+            row = min(candidates, key=lambda item: (
+                item["driver_id"] in drivers, abs(item["probability"] - midpoint), item["index"]
+            ))
+            drivers.add(row["driver_id"])
+            chosen.append(row)
+    return chosen
+
+
+def scan_validation(model: CNNGRU, loader, metadata: dict, fold: int) -> list[dict]:
+    predictions = []
+    with torch.inference_mode():
+        for clips, labels in tqdm(loader, desc=f"Fold {fold} validation", unit="batch"):
+            probabilities, classes = model(clips).softmax(dim=1).max(dim=1)
+            for label, probability, prediction in zip(labels.tolist(), probabilities.tolist(), classes.tolist()):
+                index = len(predictions)
+                path = loader.dataset.samples[index].path
+                row = metadata[path]
+                if int(row["fold"]) != fold or row["quality_status"] != "passed":
+                    raise ValueError(f"Invalid validation metadata for {path}")
+                predictions.append({
+                    "index": index, "video": row["video_path"], "driver_id": row["driver_id"],
+                    "truth": label, "prediction": prediction, "probability": probability,
+                    "correct": label == prediction,
+                })
+    return predictions
+
+
+def plot_features(
+    activation: Tensor, variances: Tensor, title: str, path: Path
+) -> None:
+    channels = variances.topk(min(4, len(variances))).indices.tolist()
+    fig, axes = plt.subplots(len(channels), len(FEATURE_FRAMES), figsize=(7, 8), layout="constrained")
+    for row, channel in enumerate(channels):
+        channel_maps = activation[:, channel]
+        maximum = channel_maps.max().item()
+        for col, frame in enumerate(FEATURE_FRAMES):
+            ax = axes[row, col]
+            ax.imshow(channel_maps[frame].numpy(), cmap="magma", vmin=0, vmax=maximum or 1,
+                      interpolation="nearest")
+            ax.set_xticks([])
+            ax.set_yticks([])
+            if row == 0:
+                ax.set_title(f"Frame {frame}")
+            if col == 0:
+                ax.set_ylabel(f"Ch {channel}")
+    fig.suptitle(title)
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def plot_cam(clip: Tensor, cam: Tensor, title: str, path: Path) -> None:
+    fig, axes = plt.subplots(len(CAM_FRAMES), 3, figsize=(8, 16), layout="constrained")
+    scale = cam.max().item() or 1.0
+    chosen = cam[list(CAM_FRAMES), None] / scale
+    chosen = F.interpolate(chosen, size=clip.shape[-2:], mode="bilinear", align_corners=False)[:, 0]
+    for row, (frame, heat) in enumerate(zip(CAM_FRAMES, chosen)):
+        image = clip[frame].permute(1, 2, 0).numpy()
+        axes[row, 0].imshow(image)
+        axes[row, 1].imshow(heat.numpy(), cmap="inferno", vmin=0, vmax=1)
+        axes[row, 2].imshow(image)
+        axes[row, 2].imshow(heat.numpy(), cmap="inferno", vmin=0, vmax=1, alpha=0.65 * heat.numpy())
+        axes[row, 0].set_ylabel(f"Frame {frame}")
+        for ax in axes[row]:
+            ax.set_xticks([])
+            ax.set_yticks([])
+    for ax, name in zip(axes[0], ("Original", "Grad-CAM", "Overlay")):
+        ax.set_title(name)
+    fig.suptitle(title + "\nPredicted-class logit | shared clip scale | zero-based frame indices")
+    fig.savefig(path, dpi=135)
+    plt.close(fig)
+
+
+def analyze_clip(model: CNNGRU, clip: Tensor, row: dict, fold: int, directory: Path) -> tuple:
+    activations: list[Tensor] = []
+
+    def capture(module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor) -> None:
+        activations.append(output)
+
+    blocks = [layer for layer in model.cnn.encoder if isinstance(layer, nn.ReLU)]
+    if len(blocks) != 4:
+        raise ValueError("Expected four post-ReLU convolution blocks")
+    hooks = [block.register_forward_hook(capture) for block in blocks]
+    try:
+        with torch.enable_grad():
+            logits = model(clip.unsqueeze(0))
+            if not torch.isfinite(logits).all() or logits.argmax(dim=1).item() != row["prediction"]:
+                raise ValueError(f"Inconsistent prediction for {row['video']}")
+            gradient, = torch.autograd.grad(logits[0, row["prediction"]], activations[-1])
+    finally:
+        for hook in hooks:
+            hook.remove()
+
+    if not torch.isfinite(gradient).all() or not torch.count_nonzero(gradient):
+        raise ValueError(f"Invalid Grad-CAM gradient for {row['video']}")
+    title = (f"Fold {fold} | Driver {row['driver_id']} | True: {CLASSES[row['truth']]}\n"
+             f"Predicted: {CLASSES[row['prediction']]} (p={row['probability']:.3f})")
+    weights = gradient.mean(dim=(2, 3), keepdim=True)
+    cam = (activations[-1].detach() * weights).sum(dim=1).relu()
+    plot_cam(clip, cam, title, directory / "grad_cam.png")
+
+    temporal_stats = [{
+        "frame": frame,
+        "mean_absolute_gradient": gradient[frame].abs().mean().item(),
+        "cam_max": cam[frame].max().item(),
+        "cam_mean": cam[frame].mean().item(),
+    } for frame in range(len(clip))]
+    write_csv(directory / "grad_cam_frames.csv", temporal_stats)
+
+    stats, channel_stats = [], []
+    for index, activation in enumerate(activations, start=1):
+        activation = activation.detach()
+        frames, channels, height, width = activation.shape
+        variances = activation.var(dim=(0, 2, 3), unbiased=False)
+        zero_fractions = (activation == 0).float().mean(dim=(0, 2, 3))
+        stats.append({
+            "fold": fold, "example": directory.name, "block": index,
+            "frames": frames, "channels": channels, "height": height, "width": width,
+            "zero_fraction": zero_fractions.mean().item(),
+            "mean_activation": activation.mean().item(),
+            "max_activation": activation.max().item(),
+            "mean_channel_variance": variances.mean().item(),
+            "median_channel_variance": variances.quantile(0.5).item(),
+            "max_channel_variance": variances.max().item(),
+            "all_zero_channels": (zero_fractions == 1).sum().item(),
+        })
+        for channel, (variance, zeros) in enumerate(zip(variances.tolist(), zero_fractions.tolist())):
+            channel_stats.append({
+                "fold": fold, "example": directory.name, "block": index, "channel": channel,
+                "variance": variance, "zero_fraction": zeros,
+            })
+        plot_features(activation, variances, title + f"\nBlock {index} | {channels} × {height} × {width}",
+                      directory / f"block_{index}.png")
+    return stats, channel_stats
+
+
+def load_baseline(fold: int, checkpoint: Path) -> tuple[CNNGRU, int]:
+    config = json.loads(checkpoint.with_name("config.json").read_text())
+    if config["fold"] != fold or config["model"] != "cnngru" or config.get("augment") or config.get("max_batches"):
+        raise ValueError(f"Expected a CNNGRU baseline checkpoint for fold {fold}: {checkpoint}")
+    saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if config.get("pooling", "last") != "last" or saved.get("pooling", "last") != "last":
+        raise ValueError(f"Expected last-state pooling for baseline analysis: {checkpoint}")
+    model = CNNGRU(hidden_size=config["hidden_size"]).eval()
+    model.load_state_dict(saved["model_state_dict"])
+    return model, saved["epoch"]
+
+
+def run_fold(fold: int, checkpoint: Path, args: argparse.Namespace, directory: Path) -> None:
+    model, best_epoch = load_baseline(fold, checkpoint)
+    loader = create_video_dataloader("validation", fold=fold, batch_size=args.batch_size,
+                                     num_workers=0, project_root=args.project_root)
+    with (args.project_root / "data/metadata/preprocessing_results.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as stream:
+        metadata = {
+            (args.project_root / row["saved_path"]).resolve(): row
+            for row in csv.DictReader(stream, delimiter=";") if row["saved_path"]
+        }
+
+    predictions = scan_validation(model, loader, metadata, fold)
+    write_csv(directory / "validation_predictions.csv", predictions)
+    selected = select_examples(predictions)
+    stats, channel_stats = [], []
+    for row in selected:
+        name = f"true_{row['truth']}_pred_{row['prediction']}_{row['driver_id']}"
+        row["example"] = name
+        example_directory = directory / name
+        example_directory.mkdir()
+        clip, label = loader.dataset[row["index"]]
+        if label != row["truth"]:
+            raise ValueError(f"Inconsistent label for {row['video']}")
+        print(f"Fold {fold} | {name} | p={row['probability']:.4f}", flush=True)
+        block_stats, per_channel = analyze_clip(model, clip, row, fold, example_directory)
+        stats.extend(block_stats)
+        channel_stats.extend(per_channel)
+    write_csv(directory / "examples.csv", selected)
+    write_csv(directory / "block_statistics.csv", stats)
+    write_csv(directory / "channel_statistics.csv", channel_stats)
+
+    counts = Counter((row["truth"], row["prediction"]) for row in predictions)
+    aggregate = [{
+        "block": block,
+        **{key: statistics.mean(row[key] for row in stats if row["block"] == block)
+           for key in ("zero_fraction", "mean_channel_variance", "all_zero_channels")},
+    } for block in range(1, 5)]
+    write_json(directory / "summary.json", {
+        "fold": fold, "checkpoint": str(checkpoint.resolve()), "best_epoch": best_epoch,
+        "validation_clips": len(predictions),
+        "accuracy": sum(row["correct"] for row in predictions) / len(predictions),
+        "confusion_matrix": [[counts[truth, pred] for pred in range(2)] for truth in range(2)],
+        "class_order": CLASSES, "cam_frame_indices": CAM_FRAMES, "feature_frame_indices": FEATURE_FRAMES,
+        "cam_target": "predicted clip logit", "block_averages_over_selected_clips": aggregate,
+    })
+
+
+def temporal_sensitivity(model: CNNGRU, clips: Tensor) -> tuple[Tensor, Tensor]:
+    """Measure derivatives of each predicted clip logit at the final CNN block."""
+    activations: list[Tensor] = []
+
+    def capture(module: nn.Module, inputs: tuple[Tensor, ...], output: Tensor) -> None:
+        # The derivative target starts here. Earlier CNN layers only need a forward pass.
+        activations.append(output.requires_grad_())
+
+    block = [layer for layer in model.cnn.encoder if isinstance(layer, nn.ReLU)][-1]
+    hook = block.register_forward_hook(capture)
+    try:
+        with torch.enable_grad():
+            logits = model(clips)
+            predictions = logits.argmax(dim=1)
+            targets = logits.gather(1, predictions[:, None])
+            gradient, = torch.autograd.grad(targets.sum(), activations[0])
+    finally:
+        hook.remove()
+
+    scores = gradient.unflatten(0, clips.shape[:2]).abs().mean(dim=(2, 3, 4)).double()
+    totals = scores.sum(dim=1, keepdim=True)
+    if not torch.isfinite(scores).all() or (totals <= 0).any():
+        raise ValueError("Cannot normalize a non-finite or all-zero temporal gradient")
+    return scores / totals, predictions
+
+
+def run_temporal(
+    checkpoints: tuple[Path, Path], args: argparse.Namespace, directory: Path
+) -> None:
+    all_rows = []
+    fold_profiles = {}
+    runs = []
+    for fold, checkpoint in enumerate(checkpoints):
+        model, epoch = load_baseline(fold, checkpoint)
+        model.requires_grad_(False)
+        loader = create_video_dataloader(
+            "validation", fold=fold, batch_size=args.batch_size, num_workers=0,
+            project_root=args.project_root,
+        )
+        profiles = []
+        rows = []
+        for clips, labels in tqdm(loader, desc=f"Fold {fold} temporal sensitivity", unit="batch"):
+            profile, predictions = temporal_sensitivity(model, clips)
+            profiles.append(profile)
+            shares = [profile[:, -window:].sum(dim=1).tolist() for window in TAIL_WINDOWS]
+            for label, prediction, *tail in zip(labels.tolist(), predictions.tolist(), *shares):
+                sample = loader.dataset.samples[len(rows)]
+                rows.append({
+                    "fold": fold, "video": str(sample.path.relative_to(args.project_root.resolve())),
+                    "truth": CLASSES[label], "prediction": CLASSES[prediction],
+                    "correct": label == prediction,
+                    **{f"last_{window}": share for window, share in zip(TAIL_WINDOWS, tail)},
+                })
+        fold_profiles[fold] = torch.cat(profiles)
+        all_rows.extend(rows)
+        write_csv(directory / f"fold_{fold}_clips.csv", rows)
+        runs.append({
+            "fold": fold, "checkpoint": str(checkpoint.resolve()), "best_epoch": epoch,
+            "clips": len(rows), "correct": sum(row["correct"] for row in rows),
+        })
+
+    groups = []
+    for fold in (0, 1):
+        for truth in ("all", *CLASSES):
+            for correct in ("all", True, False):
+                rows = [row for row in all_rows if row["fold"] == fold
+                        and (truth == "all" or row["truth"] == truth)
+                        and (correct == "all" or row["correct"] == correct)]
+                for window in TAIL_WINDOWS:
+                    values = [row[f"last_{window}"] for row in rows]
+                    groups.append({
+                        "fold": fold, "truth": truth, "correct": correct, "last_frames": window,
+                        "clips": len(values), "mean": statistics.mean(values) if values else None,
+                        "median": statistics.median(values) if values else None,
+                        "sample_std": statistics.stdev(values) if len(values) > 1 else None,
+                    })
+    write_csv(directory / "group_statistics.csv", groups)
+
+    curves = {f"fold_{fold}": profiles.mean(dim=0).tolist() for fold, profiles in fold_profiles.items()}
+    curves["pooled"] = torch.cat(list(fold_profiles.values())).mean(dim=0).tolist()
+    write_csv(directory / "mean_temporal_profile.csv", [
+        {"frame_index": frame, **{name: values[frame] for name, values in curves.items()}}
+        for frame in range(len(curves["pooled"]))
+    ])
+    fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
+    for name, values in curves.items():
+        ax.plot(range(len(values)), [100 * value for value in values], label=name.replace("_", " ").title())
+    ax.set(xlabel="Frame index (zero-based)", ylabel="Mean share of clip sensitivity (%)",
+           title="CNNGRU temporal gradient sensitivity on validation clips")
+    ax.legend()
+    fig.savefig(directory / "mean_temporal_profile.svg")
+    plt.close(fig)
+    write_json(directory / "temporal_summary.json", {
+        "runs": runs, "target": "predicted clip logit",
+        "gradient": "mean absolute derivative over channels and positions of the final CNN block",
+        "normalization": "sum to one within each clip, then average clips equally",
+        "tail_windows": TAIL_WINDOWS,
+    })
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--fold-0", type=Path, required=True, help="Fold 0 best.pt")
+    parser.add_argument("--fold-1", type=Path, required=True, help="Fold 1 best.pt")
+    parser.add_argument("--project-root", type=Path, default=Path("."))
+    parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--temporal-only", action="store_true", help="Analyze all validation clips without PNGs")
+    args = parser.parse_args()
+    torch.set_num_threads(4)
+    output = args.project_root / "outputs"
+    output.mkdir(parents=True, exist_ok=True)
+    mode = "temporal" if args.temporal_only else "features"
+    directory = Path(tempfile.mkdtemp(prefix=f"cnngru-baseline-{mode}-", dir=output))
+    print(f"Results: {directory.resolve()}", flush=True)
+    checkpoints = (args.fold_0, args.fold_1)
+    if args.temporal_only:
+        run_temporal(checkpoints, args, directory)
+        return
+    for fold, checkpoint in enumerate(checkpoints):
+        fold_directory = directory / f"fold_{fold}"
+        fold_directory.mkdir()
+        run_fold(fold, checkpoint, args, fold_directory)
+
+
+if __name__ == "__main__":
+    main()
