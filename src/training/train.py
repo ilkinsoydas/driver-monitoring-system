@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=positive_int, default=2)
     parser.add_argument("--hidden-size", type=positive_int, default=128)
     parser.add_argument("--pooling", choices=("last", "mean", "attention"), default="last")
+    parser.add_argument("--dropout", type=float, default=0.0, help="FeatureGRU dropout before the classifier")
     parser.add_argument("--cnn", choices=("original", "v2"), default="original")
     parser.add_argument("--learning-rate", type=float, default=0.001)
     parser.add_argument("--device", choices=("auto", "mps", "cpu", "cuda"), default="mps")
@@ -49,12 +50,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output-root", default="outputs")
     parser.add_argument("--max-batches", type=positive_int, help="Limit each phase for smoke tests")
     args = parser.parse_args()
+    if not 0.0 <= args.dropout < 1.0:
+        parser.error("--dropout must be in [0, 1)")
     if args.model == "featuregru":
         if args.augment or args.cnn != "original":
             parser.error("featuregru consumes cached features and does not use --augment or --cnn v2")
         args.feature_mode = args.feature_mode or "mediapipe"
     elif args.feature_mode is not None:
         parser.error("--feature-mode requires --model featuregru")
+    elif args.dropout != 0.0:
+        parser.error("--dropout requires --model featuregru")
     if len(set(args.fold)) != len(args.fold):
         parser.error("folds must be unique")
     if args.num_workers < 0:
@@ -115,7 +120,9 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
     if args.model == "featuregru":
         train = create_feature_dataloader("train", mode=args.feature_mode, **loader_options)
         validation = create_feature_dataloader("validation", mode=args.feature_mode, **loader_options)
-        model = FeatureGRU(FEATURE_DIMS[args.feature_mode], args.hidden_size, pooling=args.pooling)
+        model = FeatureGRU(
+            FEATURE_DIMS[args.feature_mode], args.hidden_size, pooling=args.pooling, dropout=args.dropout,
+        )
     else:
         train = create_video_dataloader("train", **loader_options)
         validation = create_video_dataloader("validation", **loader_options)
@@ -182,6 +189,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
                         "pooling": args.pooling,
                         "cnn": args.cnn,
                         "feature_mode": args.feature_mode,
+                        "dropout": args.dropout,
                         "model_state_dict": model.state_dict()}, temporary)
             temporary.replace(checkpoint)
             tqdm.write(f"Fold {fold} | best checkpoint saved at epoch {epoch}: {checkpoint}")
@@ -235,6 +243,8 @@ def main() -> None:
     model_name = args.model if args.pooling == "last" else f"{args.model}-{args.pooling}"
     if args.feature_mode is not None:
         model_name += f"-{args.feature_mode}"
+    if args.dropout:
+        model_name += f"-dropout-{args.dropout}"
     if args.cnn != "original":
         model_name += f"-{args.cnn}"
     if args.augment:

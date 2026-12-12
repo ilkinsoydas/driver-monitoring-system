@@ -91,6 +91,35 @@ class FeatureDatasetTests(unittest.TestCase):
 
 
 class FeatureGRUTests(unittest.TestCase):
+    def test_classifier_dropout_is_after_attention_and_inactive_in_eval(self) -> None:
+        reference = FeatureGRU(3, 32, pooling="attention").eval()
+        model = FeatureGRU(3, 32, pooling="attention", dropout=0.5)
+        model.load_state_dict(reference.state_dict(), strict=True)
+        self.assertEqual(tuple(model.state_dict()), tuple(reference.state_dict()))
+        self.assertEqual(model.gru.dropout, 0)
+        clips = torch.rand(8, 4, 3)
+        with torch.inference_mode():
+            torch.testing.assert_close(model.eval()(clips), reference(clips), atol=0, rtol=0)
+
+        pooled_inputs = []
+        classifier_inputs = []
+        model.train()
+        with model.classifier_dropout.register_forward_pre_hook(
+            lambda module, args: pooled_inputs.append(args[0].detach())
+        ), model.classifier.register_forward_pre_hook(
+            lambda module, args: classifier_inputs.append(args[0].detach())
+        ):
+            logits = model(clips)
+        sequence, _ = model.gru(clips)
+        weights = model.attention(sequence).softmax(dim=1)
+        torch.testing.assert_close(pooled_inputs[0], (weights * sequence).sum(dim=1))
+        kept = classifier_inputs[0] != 0
+        self.assertTrue(kept.any().item())
+        self.assertTrue((~kept).any().item())
+        torch.testing.assert_close(classifier_inputs[0][kept], 2 * pooled_inputs[0][kept])
+        nn.CrossEntropyLoss()(logits, torch.arange(8) % 2).backward()
+        self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
+
     def test_forward_backward_and_parameter_counts_for_all_modes_and_pooling(self) -> None:
         for dim in FEATURE_DIMS.values():
             for pooling in ("last", "mean", "attention"):
@@ -114,6 +143,9 @@ class FeatureGRUTests(unittest.TestCase):
         with patch("sys.argv", ["train", "--model", "featuregru", "--feature-mode", "fusion"]):
             args = parse_args()
             self.assertEqual((args.model, args.feature_mode, args.pooling), ("featuregru", "fusion", "last"))
+            self.assertEqual(args.dropout, 0.0)
+        with patch("sys.argv", ["train", "--model", "featuregru", "--pooling", "attention", "--dropout", "0.2"]):
+            self.assertEqual(parse_args().dropout, 0.2)
 
 
 if __name__ == "__main__":
