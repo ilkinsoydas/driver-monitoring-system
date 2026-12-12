@@ -9,20 +9,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": (
-        "frozen_efficientnet_b0_channels_32_driver_balanced_50_frames"
-        "_wd_0p001_v2"
-    ),
-    "dropout": 0.2,
-    "weight_decay": 0.001,
-    "max_epochs": 50,
-    "batch_size": 16,
-    "num_workers": 2,
-    "feature_extractor": "efficientnet_b0",
+    "experiment_name": "mediapipe_tcn_channels_32_driver_balanced_50_frames_wd_0p001",
+    "feature_extractor": "mediapipe",
     "tcn_channels": 32,
-    "temporal_centering": False,
-    "driver_balanced_sampling": True,
     "frame_stride": 2,
+    "driver_balanced_sampling": True,
+    "temporal_centering": False,
+    "weight_decay": 0.001,
+    "dropout": 0.2,
+    "batch_size": 16,
+    "max_epochs": 50,
+    "num_workers": 2,
 }
 
 image = (

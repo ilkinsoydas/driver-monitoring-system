@@ -20,6 +20,7 @@ import json
 from datetime import datetime
 
 from src.data.feature_dataset import create_feature_dataloader
+from src.data.mediapipe_dataset import create_mediapipe_dataloader
 
 @dataclass(frozen=True)
 class TrainingConfig:
@@ -195,7 +196,8 @@ def train_fold(
 
     elif config.feature_extractor == "efficientnet_b0":
         create_loader = create_feature_dataloader
-
+    elif config.feature_extractor == "mediapipe":
+        create_loader = create_mediapipe_dataloader
     else:
         raise ValueError(
             f"Geçersiz feature extractor: {config.feature_extractor}"
@@ -208,10 +210,12 @@ def train_fold(
         "project_root": config.project_root,
     }
 
+    if config.feature_extractor in {"efficientnet_b0", "mediapipe"}:
+        loader_kwargs["frame_stride"] = config.frame_stride
+        loader_kwargs["driver_balanced_sampling"] = config.driver_balanced_sampling
+
     if config.feature_extractor == "efficientnet_b0":
         loader_kwargs["temporal_centering"] = config.temporal_centering
-        loader_kwargs["driver_balanced_sampling"] = config.driver_balanced_sampling
-        loader_kwargs["frame_stride"] = config.frame_stride
 
     train_loader = create_loader(
         "train",
