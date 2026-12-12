@@ -9,6 +9,7 @@ class CNNTCN(nn.Module):
         self,
         feature_extractor: str = "shared_cnn",
         tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64),
+        dropout: float = 0.2,
     ) -> None:
         super().__init__()
         if len(tcn_channels) != 5 or any(c <= 0 for c in tcn_channels):
@@ -32,7 +33,7 @@ class CNNTCN(nn.Module):
             num_channels=list(tcn_channels),
             kernel_size=3,
             dilations=[1, 2, 4, 8, 16],
-            dropout=0.2,
+            dropout=dropout,
             causal=True,
             activation="relu",
             use_norm="weight_norm",

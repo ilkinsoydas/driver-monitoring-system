@@ -39,6 +39,7 @@ class TrainingConfig:
     driver_balanced_sampling: bool = False
     frame_stride: int = 1
     weight_decay: float = 0.0
+    dropout: float = 0.2
     
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
@@ -95,24 +96,33 @@ def train_one_epoch(
     criterion: nn.Module,
     device: torch.device,
     gradient_clip: float = 1.0,
+    *, fold: int | None = None, epoch: int | None = None,
 ) -> dict:
     model.train()
     total_loss = 0.0
     total_samples = 0
     targets, predictions = [], []
 
-    for clips, labels in loader:
+    for batch, (clips, labels) in enumerate(loader, start=1):
         clips = clips.to(device)
         labels = labels.to(device)
 
         optimizer.zero_grad(set_to_none=True)
+        context = f"fold={fold}, epoch={epoch}, batch={batch}, phase={'train' if model.training else 'validation'}"
         logits = model(clips)
+        if not torch.isfinite(logits).all():
+            raise FloatingPointError(f"NaN/Inf logits: {context}")
         loss = criterion(logits, labels)
+        if not torch.isfinite(loss).all():
+            raise FloatingPointError(f"NaN/Inf loss: {context}")
 
         loss.backward()
-        nn.utils.clip_grad_norm_(
-            model.parameters(), max_norm=gradient_clip
-        )
+        try:
+            nn.utils.clip_grad_norm_(
+                model.parameters(), max_norm=gradient_clip, error_if_nonfinite=True
+            )
+        except RuntimeError as error:
+            raise FloatingPointError(f"Gradient clipping failed: {context}: {error}") from error
         optimizer.step()
 
         batch_size = labels.size(0)
@@ -124,10 +134,13 @@ def train_one_epoch(
             logits.detach().argmax(dim=1).cpu().tolist()
         )
 
-    return {
+    metrics = {
         "loss": total_loss / total_samples,
         **calculate_metrics(targets, predictions),
     }
+    if not all(np.isfinite(value) for value in metrics.values()):
+        raise FloatingPointError(f"NaN/Inf epoch metrics: {context}")
+    return metrics
 
 @torch.no_grad()
 def validate_one_epoch(
@@ -135,18 +148,24 @@ def validate_one_epoch(
     loader: torch.utils.data.DataLoader,
     criterion: nn.Module,
     device: torch.device,
+    *, fold: int | None = None, epoch: int | None = None,
 ) -> dict:
     model.eval()
     total_loss = 0.0
     total_samples = 0
     targets, predictions = [], []
 
-    for clips, labels in loader:
+    for batch, (clips, labels) in enumerate(loader, start=1):
         clips = clips.to(device)
         labels = labels.to(device)
 
+        context = f"fold={fold}, epoch={epoch}, batch={batch}, phase={'train' if model.training else 'validation'}"
         logits = model(clips)
+        if not torch.isfinite(logits).all():
+            raise FloatingPointError(f"NaN/Inf logits: {context}")
         loss = criterion(logits, labels)
+        if not torch.isfinite(loss).all():
+            raise FloatingPointError(f"NaN/Inf loss: {context}")
 
         batch_size = labels.size(0)
         total_loss += loss.item() * batch_size
@@ -155,10 +174,13 @@ def validate_one_epoch(
         targets.extend(labels.cpu().tolist())
         predictions.extend(logits.argmax(dim=1).cpu().tolist())
 
-    return {
+    metrics = {
         "loss": total_loss / total_samples,
         **calculate_metrics(targets, predictions),
     }
+    if not all(np.isfinite(value) for value in metrics.values()):
+        raise FloatingPointError(f"NaN/Inf epoch metrics: {context}")
+    return metrics
 
 def train_fold(
     fold: int,
@@ -204,11 +226,9 @@ def train_fold(
     model = CNNTCN(
         feature_extractor=config.feature_extractor,
         tcn_channels=config.tcn_channels,
+        dropout=config.dropout,
     ).to(device)
-    model = CNNTCN(
-        feature_extractor=config.feature_extractor,
-        tcn_channels=config.tcn_channels,
-    ).to(device)
+
     optimizer = torch.optim.Adam(
         model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
     )
@@ -300,11 +320,11 @@ def train_fold(
     for epoch in range(1, config.max_epochs + 1):
         train_metrics = train_one_epoch(
             model, train_loader, optimizer, criterion,
-            device, config.gradient_clip,
+            device, config.gradient_clip, fold=fold, epoch=epoch,
         )
 
         validation_metrics = validate_one_epoch(
-            model, validation_loader, criterion, device,
+            model, validation_loader, criterion, device, fold=fold, epoch=epoch,
         )
 
         train_loss = train_metrics["loss"]

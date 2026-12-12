@@ -10,8 +10,10 @@ REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
     "experiment_name": (
-        "frozen_efficientnet_b0_channels_32_driver_balanced_50_frames_wd_0p001"
+        "frozen_efficientnet_b0_channels_32_driver_balanced_50_frames"
+        "_wd_0p001_v2"
     ),
+    "dropout": 0.2,
     "weight_decay": 0.001,
     "max_epochs": 50,
     "batch_size": 16,
