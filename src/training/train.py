@@ -38,6 +38,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=positive_int, default=2)
     parser.add_argument("--hidden-size", type=positive_int, default=128)
     parser.add_argument("--pooling", choices=("last", "mean", "attention"), default="last")
+    parser.add_argument("--cnn", choices=("original", "v2"), default="original")
     parser.add_argument("--learning-rate", type=float, default=0.001)
     parser.add_argument("--device", choices=("auto", "mps", "cpu", "cuda"), default="mps")
     parser.add_argument("--seed", type=int, default=42)
@@ -112,7 +113,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
     if train_paths & validation_paths:
         raise ValueError(f"Data leakage: a processed video path appears in both sets for fold {fold}")
 
-    model = MODELS[args.model](hidden_size=args.hidden_size, pooling=args.pooling).to(device)
+    model = MODELS[args.model](hidden_size=args.hidden_size, pooling=args.pooling, cnn=args.cnn).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     criterion = nn.CrossEntropyLoss()
     augmentation = VideoAugmentation(seed=args.seed) if args.augment else None
@@ -167,6 +168,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
             temporary = checkpoint.with_suffix(".tmp")
             torch.save({"epoch": epoch, "validation_loss": valid.loss,
                         "pooling": args.pooling,
+                        "cnn": args.cnn,
                         "model_state_dict": model.state_dict()}, temporary)
             temporary.replace(checkpoint)
             tqdm.write(f"Fold {fold} | best checkpoint saved at epoch {epoch}: {checkpoint}")
@@ -218,6 +220,8 @@ def main() -> None:
     mode = "smoke" if args.max_batches is not None else "cv"
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     model_name = args.model if args.pooling == "last" else f"{args.model}-{args.pooling}"
+    if args.cnn != "original":
+        model_name += f"-{args.cnn}"
     if args.augment:
         model_name += "-aug"
     directory = Path(tempfile.mkdtemp(prefix=f"{model_name}-{mode}-{timestamp}-", dir=output))

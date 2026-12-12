@@ -3,6 +3,7 @@ from typing import Literal
 from torch import Tensor, nn
 
 from .shared_cnn import SharedCNN
+from .shared_cnn_v2 import SharedCNNV2
 
 
 class CNNGRU(nn.Module):
@@ -11,12 +12,15 @@ class CNNGRU(nn.Module):
     def __init__(
         self, hidden_size: int = 128, num_classes: int = 2, *,
         pooling: Literal["last", "mean", "attention"] = "last",
+        cnn: Literal["original", "v2"] = "original",
     ) -> None:
         super().__init__()
         if pooling not in ("last", "mean", "attention"):
             raise ValueError(f"Unsupported temporal pooling: {pooling!r}")
+        if cnn not in ("original", "v2"):
+            raise ValueError(f"Unsupported CNN variant: {cnn!r}")
         self.pooling = pooling
-        self.cnn = SharedCNN()
+        self.cnn = SharedCNNV2() if cnn == "v2" else SharedCNN()
         self.gru = nn.GRU(
             input_size=self.cnn.output_dim,
             hidden_size=hidden_size,
