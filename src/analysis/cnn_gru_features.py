@@ -7,6 +7,7 @@ import statistics
 import tempfile
 from collections import Counter
 from pathlib import Path
+from typing import Literal
 
 import torch
 from torch import Tensor, nn
@@ -171,20 +172,22 @@ def analyze_clip(model: CNNGRU, clip: Tensor, row: dict, fold: int, directory: P
     return stats, channel_stats
 
 
-def load_baseline(fold: int, checkpoint: Path) -> tuple[CNNGRU, int]:
+def load_checkpoint(
+    fold: int, checkpoint: Path, pooling: Literal["last", "mean"] = "last"
+) -> tuple[CNNGRU, int]:
     config = json.loads(checkpoint.with_name("config.json").read_text())
     if config["fold"] != fold or config["model"] != "cnngru" or config.get("augment") or config.get("max_batches"):
-        raise ValueError(f"Expected a CNNGRU baseline checkpoint for fold {fold}: {checkpoint}")
+        raise ValueError(f"Expected a full, unaugmented CNNGRU checkpoint for fold {fold}: {checkpoint}")
     saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
-    if config.get("pooling", "last") != "last" or saved.get("pooling", "last") != "last":
-        raise ValueError(f"Expected last-state pooling for baseline analysis: {checkpoint}")
-    model = CNNGRU(hidden_size=config["hidden_size"]).eval()
+    if config.get("pooling", "last") != pooling or saved.get("pooling", "last") != pooling:
+        raise ValueError(f"Expected matching {pooling!r} pooling metadata: {checkpoint}")
+    model = CNNGRU(hidden_size=config["hidden_size"], pooling=pooling).eval()
     model.load_state_dict(saved["model_state_dict"])
     return model, saved["epoch"]
 
 
 def run_fold(fold: int, checkpoint: Path, args: argparse.Namespace, directory: Path) -> None:
-    model, best_epoch = load_baseline(fold, checkpoint)
+    model, best_epoch = load_checkpoint(fold, checkpoint)
     loader = create_video_dataloader("validation", fold=fold, batch_size=args.batch_size,
                                      num_workers=0, project_root=args.project_root)
     with (args.project_root / "data/metadata/preprocessing_results.csv").open(
@@ -258,13 +261,15 @@ def temporal_sensitivity(model: CNNGRU, clips: Tensor) -> tuple[Tensor, Tensor]:
 
 
 def run_temporal(
-    checkpoints: tuple[Path, Path], args: argparse.Namespace, directory: Path
+    checkpoints: list[tuple[str, int, Path, Literal["last", "mean"]]],
+    args: argparse.Namespace,
+    directory: Path,
 ) -> None:
-    all_rows = []
-    fold_profiles = {}
+    clip_rows = {}
+    run_profiles = {}
     runs = []
-    for fold, checkpoint in enumerate(checkpoints):
-        model, epoch = load_baseline(fold, checkpoint)
+    for name, fold, checkpoint, pooling in checkpoints:
+        model, epoch = load_checkpoint(fold, checkpoint, pooling)
         model.requires_grad_(False)
         loader = create_video_dataloader(
             "validation", fold=fold, batch_size=args.batch_size, num_workers=0,
@@ -272,7 +277,7 @@ def run_temporal(
         )
         profiles = []
         rows = []
-        for clips, labels in tqdm(loader, desc=f"Fold {fold} temporal sensitivity", unit="batch"):
+        for clips, labels in tqdm(loader, desc=f"{name} temporal sensitivity", unit="batch"):
             profile, predictions = temporal_sensitivity(model, clips)
             profiles.append(profile)
             shares = [profile[:, -window:].sum(dim=1).tolist() for window in TAIL_WINDOWS]
@@ -284,36 +289,56 @@ def run_temporal(
                     "correct": label == prediction,
                     **{f"last_{window}": share for window, share in zip(TAIL_WINDOWS, tail)},
                 })
-        fold_profiles[fold] = torch.cat(profiles)
-        all_rows.extend(rows)
-        write_csv(directory / f"fold_{fold}_clips.csv", rows)
+        run_profiles[name] = torch.cat(profiles)
+        clip_rows[name] = rows
+        write_csv(directory / f"{name}_clips.csv", rows)
         runs.append({
-            "fold": fold, "checkpoint": str(checkpoint.resolve()), "best_epoch": epoch,
+            "name": name, "fold": fold, "pooling": pooling,
+            "checkpoint": str(checkpoint.resolve()), "best_epoch": epoch,
             "clips": len(rows), "correct": sum(row["correct"] for row in rows),
         })
 
     groups = []
-    for fold in (0, 1):
+    for name, fold, _, _ in checkpoints:
         for truth in ("all", *CLASSES):
             for correct in ("all", True, False):
-                rows = [row for row in all_rows if row["fold"] == fold
-                        and (truth == "all" or row["truth"] == truth)
+                rows = [row for row in clip_rows[name]
+                        if (truth == "all" or row["truth"] == truth)
                         and (correct == "all" or row["correct"] == correct)]
                 for window in TAIL_WINDOWS:
                     values = [row[f"last_{window}"] for row in rows]
                     groups.append({
-                        "fold": fold, "truth": truth, "correct": correct, "last_frames": window,
+                        "run": name, "fold": fold, "truth": truth, "correct": correct,
+                        "last_frames": window,
                         "clips": len(values), "mean": statistics.mean(values) if values else None,
                         "median": statistics.median(values) if values else None,
                         "sample_std": statistics.stdev(values) if len(values) > 1 else None,
                     })
     write_csv(directory / "group_statistics.csv", groups)
 
-    curves = {f"fold_{fold}": profiles.mean(dim=0).tolist() for fold, profiles in fold_profiles.items()}
-    curves["pooled"] = torch.cat(list(fold_profiles.values())).mean(dim=0).tolist()
+    curves = {name: profiles.mean(dim=0).tolist() for name, profiles in run_profiles.items()}
+    if args.compare_mean is None:
+        curves["pooled"] = torch.cat(list(run_profiles.values())).mean(dim=0).tolist()
+    else:
+        baseline, mean = clip_rows["baseline_last"], clip_rows["mean_pooling"]
+        if ([(row["video"], row["truth"]) for row in baseline]
+                != [(row["video"], row["truth"]) for row in mean]):
+            raise ValueError("Pooling comparison requires the same validation clips in the same order")
+        comparison = []
+        for window in TAIL_WINDOWS:
+            key = f"last_{window}"
+            last_mean = statistics.mean(row[key] for row in baseline)
+            mean_mean = statistics.mean(row[key] for row in mean)
+            comparison.append({
+                "last_frames": window, "clips": len(baseline),
+                "baseline_last_percent": 100 * last_mean,
+                "mean_pooling_percent": 100 * mean_mean,
+                "difference_percentage_points": 100 * (mean_mean - last_mean),
+            })
+        write_csv(directory / "pooling_comparison.csv", comparison)
     write_csv(directory / "mean_temporal_profile.csv", [
         {"frame_index": frame, **{name: values[frame] for name, values in curves.items()}}
-        for frame in range(len(curves["pooled"]))
+        for frame in range(len(next(iter(curves.values()))))
     ])
     fig, ax = plt.subplots(figsize=(9, 4.5), layout="constrained")
     for name, values in curves.items():
@@ -334,22 +359,33 @@ def run_temporal(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fold-0", type=Path, required=True, help="Fold 0 best.pt")
-    parser.add_argument("--fold-1", type=Path, required=True, help="Fold 1 best.pt")
+    parser.add_argument("--fold-1", type=Path, help="Fold 1 best.pt")
     parser.add_argument("--project-root", type=Path, default=Path("."))
     parser.add_argument("--batch-size", type=int, default=4)
     parser.add_argument("--temporal-only", action="store_true", help="Analyze all validation clips without PNGs")
+    parser.add_argument("--compare-mean", type=Path, help="Compare Fold 0 baseline with this mean pooling best.pt")
     args = parser.parse_args()
+    if args.compare_mean is not None and (not args.temporal_only or args.fold_1 is not None):
+        parser.error("--compare-mean requires --temporal-only and uses only Fold 0")
+    if args.compare_mean is None and args.fold_1 is None:
+        parser.error("--fold-1 is required unless comparing Fold 0 pooling methods")
     torch.set_num_threads(4)
     output = args.project_root / "outputs"
     output.mkdir(parents=True, exist_ok=True)
-    mode = "temporal" if args.temporal_only else "features"
-    directory = Path(tempfile.mkdtemp(prefix=f"cnngru-baseline-{mode}-", dir=output))
+    mode = "baseline-temporal" if args.temporal_only else "baseline-features"
+    if args.compare_mean is not None:
+        mode = "pooling-temporal"
+    directory = Path(tempfile.mkdtemp(prefix=f"cnngru-{mode}-", dir=output))
     print(f"Results: {directory.resolve()}", flush=True)
-    checkpoints = (args.fold_0, args.fold_1)
+    checkpoints = [(f"fold_{fold}", fold, path, "last")
+                   for fold, path in enumerate((args.fold_0, args.fold_1)) if path is not None]
+    if args.compare_mean is not None:
+        checkpoints = [("baseline_last", 0, args.fold_0, "last"),
+                       ("mean_pooling", 0, args.compare_mean, "mean")]
     if args.temporal_only:
         run_temporal(checkpoints, args, directory)
         return
-    for fold, checkpoint in enumerate(checkpoints):
+    for _, fold, checkpoint, _ in checkpoints:
         fold_directory = directory / f"fold_{fold}"
         fold_directory.mkdir()
         run_fold(fold, checkpoint, args, fold_directory)
