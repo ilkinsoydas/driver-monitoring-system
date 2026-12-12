@@ -16,6 +16,13 @@ from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
 FEATURE_DIMS = {"mediapipe": 3, "efficientnet": 1280, "fusion": 1283}
+DEFAULT_MEDIAPIPE_FEATURES = "ear-mar-landmark-ok"
+MEDIAPIPE_FEATURE_COLUMNS = {
+    DEFAULT_MEDIAPIPE_FEATURES: (0, 1, 2),
+    "ear-mar": (0, 1),
+    "ear-landmark-ok": (0, 2),
+    "ear": (0,),
+}
 LABELS = {"not drowsiness": 0, "drowsiness": 1}
 FRAMES = np.arange(100)
 
@@ -62,11 +69,19 @@ def read_landmarks(sample: FeatureSample) -> tuple[np.ndarray, np.ndarray]:
 class FeatureDataset(Dataset[tuple[Tensor, int]]):
     """Return [100, feature_dim] tensors and labels for one development fold."""
 
-    def __init__(self, split: str, fold: int, mode: str, *, project_root: str | Path = ".") -> None:
+    def __init__(
+        self, split: str, fold: int, mode: str, *, project_root: str | Path = ".",
+        mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
+    ) -> None:
         if split not in ("train", "validation") or fold not in range(4) or mode not in FEATURE_DIMS:
             raise ValueError("Expected train/validation, fold 0–3, and a supported feature mode")
+        if mediapipe_features not in MEDIAPIPE_FEATURE_COLUMNS:
+            raise ValueError(f"Unsupported MediaPipe feature selection: {mediapipe_features}")
+        if mode != "mediapipe" and mediapipe_features != DEFAULT_MEDIAPIPE_FEATURES:
+            raise ValueError("MediaPipe feature selection requires mediapipe mode")
         self.mode = mode
-        self.feature_dim = FEATURE_DIMS[mode]
+        self.mediapipe_columns = MEDIAPIPE_FEATURE_COLUMNS[mediapipe_features]
+        self.feature_dim = len(self.mediapipe_columns) if mode == "mediapipe" else FEATURE_DIMS[mode]
         root = Path(project_root).resolve()
         metadata = root / "data/metadata"
         splits = read_index(metadata / "data_splits.csv", "göreli dosya yolu", ";")
@@ -166,11 +181,14 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
         if sample.mediapipe is not None:
             values, valid = read_landmarks(sample)
             mean, std = self.scaler
+            # Invalid measurements stay at zero in standardized space, even without the mask.
             features = np.zeros((100, 3), dtype=np.float32)
             features[valid, :2] = (values[valid] - mean) / std
             features[:, 2] = valid
             if not np.isfinite(features).all():
                 raise ValueError(f"Non-finite MediaPipe features: {sample.video_id}")
+            if len(self.mediapipe_columns) != features.shape[1]:
+                features = features[:, self.mediapipe_columns]
             chunks.append(features)
         features = chunks[0] if len(chunks) == 1 else np.concatenate(chunks, axis=1)
         return torch.from_numpy(features), sample.label
@@ -178,7 +196,9 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
 
 def create_feature_dataloader(
     split: str, fold: int, *, mode: str, batch_size: int = 2, num_workers: int = 0,
-    project_root: str | Path = ".",
+    project_root: str | Path = ".", mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
 ) -> DataLoader:
-    dataset = FeatureDataset(split, fold, mode, project_root=project_root)
+    dataset = FeatureDataset(
+        split, fold, mode, project_root=project_root, mediapipe_features=mediapipe_features,
+    )
     return DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, shuffle=split == "train")

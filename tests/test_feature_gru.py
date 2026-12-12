@@ -81,6 +81,29 @@ class FeatureDatasetTests(unittest.TestCase):
                     torch.testing.assert_close(val_x[0, -3:], torch.tensor([98., 98., 1.]))
                     torch.testing.assert_close(val_x[-1, -3:], torch.zeros(3))
 
+    def test_mediapipe_ablation_preserves_fold_scaling_and_invalid_frames(self) -> None:
+        reference = FeatureDataset("validation", 1, "mediapipe", project_root=self.root)
+        for selection, columns in (("ear-mar", (0, 1)), ("ear-landmark-ok", (0, 2)), ("ear", (0,))):
+            with self.subTest(selection=selection):
+                dataset = FeatureDataset(
+                    "validation", 1, "mediapipe", project_root=self.root,
+                    mediapipe_features=selection,
+                )
+                values, label = dataset[0]
+                self.assertEqual(label, 1)
+                self.assertEqual(values.shape, (100, len(columns)))
+                self.assertEqual(dataset.feature_dim, len(columns))
+                np.testing.assert_array_equal(dataset.scaler[0], [2., 3.])
+                torch.testing.assert_close(values, reference[0][0][:, columns])
+                torch.testing.assert_close(values[-1], torch.zeros(len(columns)))
+                model = FeatureGRU(dataset.feature_dim, 32, pooling="attention")
+                logits = model(values[:4].unsqueeze(0))
+                self.assertEqual(logits.shape, (1, 2))
+                nn.CrossEntropyLoss()(logits, torch.tensor([label])).backward()
+                self.assertTrue(all(
+                    p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()
+                ))
+
     def test_fusion_rejects_missing_exact_id_and_fold_mismatch(self) -> None:
         self.mp_index[1]["fold"] = 0
         self.write("data/mediapipe_features/index.csv", self.mp_index, ",")
@@ -148,6 +171,17 @@ class FeatureGRUTests(unittest.TestCase):
             self.assertEqual(args.dropout, 0.0)
         with patch("sys.argv", ["train", "--model", "featuregru", "--pooling", "attention", "--dropout", "0.2"]):
             self.assertEqual(parse_args().dropout, 0.2)
+
+    def test_mediapipe_selection_cli(self) -> None:
+        base = ["train", "--model", "featuregru"]
+        with patch("sys.argv", base):
+            self.assertEqual(parse_args().mediapipe_features, "ear-mar-landmark-ok")
+        with patch("sys.argv", base + ["--mediapipe-features", "ear"]):
+            self.assertEqual(parse_args().mediapipe_features, "ear")
+        for args in (["train"], base + ["--feature-mode", "fusion"]):
+            with patch("sys.argv", args + ["--mediapipe-features", "ear"]), redirect_stderr(StringIO()):
+                with self.assertRaises(SystemExit):
+                    parse_args()
 
     def test_weight_decay_default_matches_previous_adamw_and_accepts_zero(self) -> None:
         model = FeatureGRU(3, 32, pooling="attention")
