@@ -8,6 +8,20 @@ app = modal.App("driver-monitoring-cnn-tcn")
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
+EXPERIMENT_CONFIG = {
+    "experiment_name": (
+        "frozen_efficientnet_b0_channels_32_driver_balanced_50_frames"
+    ),
+    "max_epochs": 50,
+    "batch_size": 16,
+    "num_workers": 2,
+    "feature_extractor": "efficientnet_b0",
+    "tcn_channels": 32,
+    "temporal_centering": False,
+    "driver_balanced_sampling": True,
+    "frame_stride": 2,
+}
+
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install(
@@ -123,74 +137,42 @@ def check_environment(
     },
     timeout=86400,
 )
-def train_on_modal(
-    fold: int = 0,
-    max_epochs: int = 50,
-    experiment_name: str = "baseline",
-    batch_size: int = 16,
-    num_workers: int = 8,
-    feature_extractor: str = "shared_cnn",
-    tcn_channels: int = 64,
-    temporal_centering: bool = False,
-    driver_balanced_sampling: bool = False,
-):
+def train_on_modal(fold: int, experiment_config: dict):
     import torch
     from src.models.cnn_tcn.train import TrainingConfig, train_fold
 
+    parameters = experiment_config.copy()
+    experiment_name = parameters.pop("experiment_name")
+    channels = parameters.pop("tcn_channels", 64)
+
     config = TrainingConfig(
         project_root=REMOTE_ROOT,
-        max_epochs=max_epochs,
-        batch_size=batch_size,
-        num_workers=num_workers,
-        feature_extractor=feature_extractor,
-        tcn_channels=(tcn_channels,) * 5,
-        temporal_centering=temporal_centering,
-        driver_balanced_sampling=driver_balanced_sampling,
+        tcn_channels=(channels,) * 5,
+        **parameters,
     )
 
-    result = train_fold(
-        fold=fold,
-        config=config,
-        device=torch.device("cuda"),
-        experiment_name=experiment_name,
-    )
-
-    output_volume.commit()
-
-    return result
+    try:
+        return train_fold(
+            fold=fold,
+            config=config,
+            device=torch.device("cuda"),
+            experiment_name=experiment_name,
+        )
+    finally:
+        output_volume.commit()
 
 
 @app.local_entrypoint()
-def train_all_folds(
-    max_epochs: int = 50,
-    experiment_name: str = "baseline",
-    batch_size: int = 16,
-    num_workers: int = 8,
-    feature_extractor: str = "shared_cnn",
-    tcn_channels: int = 64,
-    temporal_centering: bool = False,
-    driver_balanced_sampling: bool = False,
-):
+def train_all_folds():
     results = list(
         train_on_modal.starmap([
-            (
-                fold,
-                max_epochs,
-                experiment_name,
-                batch_size,
-                num_workers,
-                feature_extractor,
-                tcn_channels,
-                temporal_centering,
-                driver_balanced_sampling,
-            )
+            (fold, EXPERIMENT_CONFIG.copy())
             for fold in range(4)
         ])
     )
 
     scores = [result["best_macro_f1"] for result in results]
     mean_f1 = sum(scores) / len(scores)
-
     std_f1 = (
         sum((score - mean_f1) ** 2 for score in scores) / len(scores)
     ) ** 0.5

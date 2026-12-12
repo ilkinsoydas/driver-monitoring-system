@@ -37,6 +37,7 @@ class TrainingConfig:
     tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64)
     temporal_centering: bool = False
     driver_balanced_sampling: bool = False
+    frame_stride: int = 1
     
 def set_seed(seed: int = 42) -> None:
     random.seed(seed)
@@ -55,6 +56,7 @@ def calculate_metrics(targets, predictions) -> dict:
         predictions,
         labels=[0, 1],
         zero_division=0,
+        average=None,
     )
 
     tn, fp, fn, tp = confusion_matrix(
@@ -186,6 +188,7 @@ def train_fold(
     if config.feature_extractor == "efficientnet_b0":
         loader_kwargs["temporal_centering"] = config.temporal_centering
         loader_kwargs["driver_balanced_sampling"] = config.driver_balanced_sampling
+        loader_kwargs["frame_stride"] = config.frame_stride
 
     train_loader = create_loader(
         "train",

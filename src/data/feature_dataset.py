@@ -20,7 +20,16 @@ class FeatureDataset(Dataset):
         project_root: str | Path = ".",
         manifest_path: str | Path = "data/metadata/efficientnet_b0_features.csv",
         temporal_centering: bool = False,
+        frame_stride: int = 1,
     ) -> None:
+        if (
+            isinstance(frame_stride, bool)
+            or not isinstance(frame_stride, int)
+            or frame_stride < 1
+        ):
+            raise ValueError("frame_stride pozitif bir tam sayı olmalı.")
+
+        self.frame_stride = frame_stride
         if split not in {"train", "validation"}:
             raise ValueError("split, 'train' veya 'validation' olmalı.")
         if fold not in range(4):
@@ -108,7 +117,8 @@ class FeatureDataset(Dataset):
         if not np.isfinite(features).all():
             raise ValueError(f"NaN veya Inf içeren özellikler: {path}")
 
-        # Temporal centering
+        features = features[::self.frame_stride]
+        
         if self.temporal_centering:
             features = features - features.mean(axis=0, keepdims=True)
 
@@ -123,6 +133,7 @@ def create_feature_dataloader(
     manifest_path: str | Path = "data/metadata/efficientnet_b0_features.csv",
     temporal_centering: bool = False,
     driver_balanced_sampling: bool = False,
+    frame_stride: int = 1,
 ) -> DataLoader:
     dataset = FeatureDataset(
         split=split,
@@ -130,6 +141,7 @@ def create_feature_dataloader(
         project_root=project_root,
         manifest_path=manifest_path,
         temporal_centering=temporal_centering,
+        frame_stride=frame_stride,
     )
 
     sampler = None
