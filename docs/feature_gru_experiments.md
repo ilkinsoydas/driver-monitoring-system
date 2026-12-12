@@ -153,6 +153,16 @@ Fark, training accuracy eksi validation accuracy olarak hesaplandı. Birim yüzd
 
 MediaPipe’ın ortalama farkı **1,79** yüzde puandan **8,01** yüzde puana çıktı. Son validation loss, dört fold’da da en düşük değerin üzerindeydi. Artış **0,0475–0,0886**. Bu, en iyi checkpoint sonrasında overfitting ile uyumlu. Fold 2 ve 3’te en iyi checkpoint farkı negatifti. EfficientNet ve Fusion’ın son epoch farkları MediaPipe’tan daha büyüktü. [Fold 0 loss eğrileri](../outputs/featuregru-fold0-comparison-ZWxIlyx3/fold0_loss_comparison.svg)
 
+MediaPipe’ta en iyi checkpoint’ten son epoch’a ortalama training accuracy **%70,83’ten %73,81’e** yükseldi, validation accuracy **%69,04’ten %65,80’e** düştü. Training loss dört fold’da da **0,0347–0,0530** azaldı. En büyük validation loss artışı Fold 0’da görüldü ve loss **0,6594’ten 0,7480’e** çıktı. Aynı aralıkta ortalama validation loss artışı MediaPipe için **0,0599**, EfficientNet için **0,6451**, Fusion için **0,6685** oldu.
+
+| Model | Training ve validation loss | Training ve validation accuracy |
+| --- | --- | --- |
+| MediaPipe | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/mediapipe_loss.svg) | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/mediapipe_accuracy.svg) |
+| EfficientNet | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/efficientnet_loss.svg) | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/efficientnet_accuracy.svg) |
+| Fusion | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/fusion_loss.svg) | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/fusion_accuracy.svg) |
+
+Kesikli çizgiler minimum validation loss checkpoint’ini gösterir. Son epoch, early stopping öncesi son kayıttır. [12 koşunun ham epoch ve fark değerleri](../outputs/featuregru-overfitting-8iiltgrc/epoch_gaps.csv)
+
 ## Landmark geçerlilik kontrolü
 
 Tek girdi klipteki geçersiz landmark karelerinin oranıydı. StandardScaler ve Logistic Regression her fold’da yalnızca training kliplerine fit edildi. Kontrol EAR, MAR veya EfficientNet özelliklerini kullanmadı.
@@ -195,6 +205,23 @@ CNNGRU Attention’ın training süresi fold başına **568,05 ± 153,33 sn** id
 Önceki Original CNNGRU analizinde son 20 karenin gradyan duyarlılığı payı Fold 0’da Last için **%88,93**, Mean için **%16,65**, Attention için **%16,74** idi. Dondurulmuş Original CNN özelliklerinin Fold 0 linear probe ROC-AUC’si **0,4824–0,5181** aralığındaydı. FeatureGRU karşılaştırması farklı girdiler ve eğitilebilir bir zamansal başlık kullanıyor.
 
 [CNNGRU dört fold raporu](../outputs/cnngru-attention-oof-k97u1pfv/report.json) · [CNNGRU Fold 0 pooling analizi](../outputs/cnngru-pooling-temporal-5_903m_k/classification_metrics.csv) · [CNNGRU linear probe CSV](../outputs/cnngru-feature-separability-3lhno0uf/linear_probe_metrics.csv)
+
+## EAR ve MAR ayrılabilirliği
+
+Geliştirme kümesindeki 15 sürücünün 1.639 klibinde, `landmark_ok=True` olan **161.421** kare analiz edildi. Geçersiz **2.479** kare dışarıda bırakıldı. Zamansal grafiklerde geçersiz konumlar boş kaldı ve kalan karelerin indeksleri korundu. Klip CSV’si geçerli karelerden ortalama, popülasyon standart sapması, min, max, medyan ve P5, P10, P25, P75, P90, P95 değerlerini verir.
+
+| Ölçüm | Klip medyanlarının medyanı, yorgunluk yok | Klip medyanlarının medyanı, yorgunluk var | Yorgun klip medyanı daha düşük olan sürücü |
+| --- | ---: | ---: | ---: |
+| EAR | 0,31977 | 0,29973 | 13 / 15 |
+| MAR | 0,007261 | 0,007272 | 8 / 15 |
+
+EAR sınıflar arasında daha tutarlı bir kayma gösterdi. Yorgun sınıfın geçerli klipler üzerindeki EAR medyanı 100 zaman adımının tamamında daha düşüktü. Sürücü içinde yorgunluk var eksi yok klip medyanı farkının medyanı **−0,01153** idi. Sürücü medyanlarının aralığı, sınıfa bağlı olarak yaklaşık **0,134–0,140** genişliğindeydi. Bu, sınıf dağılımları örtüşürken sürücü düzeyindeki farklılıkların da büyük kaldığını gösteriyor.
+
+MAR klip medyanları birbirine yakındı ve sürücü içi farkın yönü karışıktı. Alt yönü yorgunluk skoru olarak alan klip medyanı EAR sıralamasının betimsel AUC’si **0,6396** oldu. Yüksek MAR’ı yorgunluk skoru olarak alan medyan MAR sıralaması **0,4590** verdi. Bu skorlar geliştirme kümesinin betimsel karşılaştırmasıdır. Eğitim veya ayrılmış fold üzerinde model değerlendirmesi yapılmadı.
+
+Histogram ve KDE görsel olarak bütün geçerli karelerin birleşik P99’una kadar gösterilir. Üst kuyruk istatistiklerden çıkarılmadı. Boxplot’lar kare başına ağırlık vermek yerine klip medyanlarını kullanır.
+
+[Histogram, boxplot ve yoğunluk](../outputs/mediapipe-ear-mar-x5i4orn1/class_distributions.svg) · [Sürücü dağılımları](../outputs/mediapipe-ear-mar-x5i4orn1/driver_distributions.svg) · [Sınıfların zamansal profilleri](../outputs/mediapipe-ear-mar-x5i4orn1/temporal_class_profiles.svg) · [Örnek kliplerin zaman serileri](../outputs/mediapipe-ear-mar-x5i4orn1/temporal_clip_examples.svg) · [Klip istatistikleri](../outputs/mediapipe-ear-mar-x5i4orn1/clip_statistics.csv) · [Sürücü içi karşılaştırma](../outputs/mediapipe-ear-mar-x5i4orn1/within_driver_comparison.csv)
 
 ## Deneysel sınırlılıklar
 
