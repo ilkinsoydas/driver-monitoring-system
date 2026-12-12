@@ -26,6 +26,9 @@ class CNNTCN(nn.Module):
         elif feature_extractor == "mediapipe":
             self.cnn = None
             self.input_dim = 3
+        elif feature_extractor == "combined":
+            self.cnn = None
+            self.input_dim = 1283
         else:
             raise ValueError(
                 f"Geçersiz feature extractor: {feature_extractor}"
