@@ -276,6 +276,54 @@ Pooled ROC-AUC en yüksek **Attention** modelinde (**0,7157**), pooled balanced 
 
 [Fold metrikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooled_metrics.csv) · [Pooled ROC](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_confusion.svg) · [Loss eğrileri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_accuracy.svg)
 
+## MediaPipe Attention gizli boyut karşılaştırması
+
+EAR, MAR ve landmark geçerlilik maskesi korunarak 16, 32 ve 64 gizli birimle dört fold eğitildi. 128 birimli Attention referansı mevcut kayıtlarından alındı. Attention genişliği 64 olarak sabit kaldı. Diğer ayarlar batch 16, öğrenme hızı 0,001, AdamW, 50 epoch üst sınırı, patience 10, seed 42, MPS, sıfır worker ve kapalı augmentation. Her fold sıfırdan eğitildi. Minimum validation loss checkpoint’i seçildi. Bağımsız test kümesi kullanılmadı.
+
+### Dört fold ortalaması ve örneklem standart sapması
+
+Yüzde metriklerinin standart sapması yüzde puan cinsindendir. Eğitim süresi yalnızca training fazları, toplam fold süresi validation ve fold sonu değerlendirmesi dahil geçen süredir.
+
+| Metrik | 16 | 32 | 64 | 128 |
+| --- | --- | --- | --- | --- |
+| Eğitilebilir parametre | 2.194 | 5.794 | 17.602 | 59.650 |
+| Accuracy | %64,44 ± 8,36 | %69,64 ± 4,36 | %67,02 ± 5,51 | %69,04 ± 4,50 |
+| Precision | %65,32 ± 9,96 | %70,33 ± 5,99 | %70,93 ± 12,92 | %70,74 ± 10,38 |
+| Recall | %54,35 ± 13,61 | %62,88 ± 7,19 | %56,17 ± 9,45 | %64,14 ± 11,54 |
+| Specificity | %73,40 ± 11,13 | %75,38 ± 8,70 | %76,67 ± 15,11 | %73,08 ± 17,24 |
+| F1 | 0,5877 ± 0,1052 | 0,6616 ± 0,0526 | 0,6169 ± 0,0475 | 0,6607 ± 0,0417 |
+| Balanced accuracy | %63,88 ± 8,15 | %69,13 ± 4,37 | %66,42 ± 5,17 | %68,61 ± 3,99 |
+| ROC-AUC | 0,6940 ± 0,1023 | 0,7203 ± 0,0575 | 0,7169 ± 0,0654 | 0,7218 ± 0,0509 |
+| Validation loss | 0,6315 ± 0,0491 | 0,6227 ± 0,0513 | 0,6255 ± 0,0467 | 0,6221 ± 0,0394 |
+| Eğitim süresi (sn) | 41,79 ± 13,50 | 65,99 ± 20,17 | 48,38 ± 6,64 | 59,54 ± 5,30 |
+| Toplam fold süresi (sn) | 49,98 ± 15,97 | 77,71 ± 23,15 | 58,32 ± 9,12 | 72,62 ± 6,93 |
+
+### Birleşik OOF sonuçları
+
+Her genişlik aynı 1.639 klipte değerlendirildi. Confusion matrix satırları gerçek sınıfı, sütunları tahmini gösterir. Sıra yorgunluk yok ve yorgunluk var şeklindedir.
+
+| Gizli boyut | Accuracy | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 16 | %64,31 | %54,64 | %73,00 | 0,5918 | %63,82 | 0,6979 | `[[630, 233], [352, 424]]` |
+| 32 | %69,43 | %62,89 | %75,32 | 0,6608 | %69,10 | 0,7193 | `[[650, 213], [288, 488]]` |
+| 64 | %66,81 | %56,83 | %75,78 | 0,6185 | %66,31 | 0,7119 | `[[654, 209], [335, 441]]` |
+| 128 | %68,70 | %64,82 | %72,19 | 0,6623 | %68,50 | 0,7157 | `[[623, 240], [273, 503]]` |
+
+### Genelleme farkları
+
+Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation loss eksi train loss olarak hesaplandı. Aşağıdaki değerler dört fold ortalamasıdır. Fold bazlı değerler ve standart sapmalar CSV dosyalarında bulunur.
+
+| Gizli boyut | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | En iyiden sona validation loss artışı |
+| --- | --- | --- | --- |
+| 16 | 0,11 → 3,62 | -0,0025 → 0,0578 | 0,0160 |
+| 32 | -0,09 → 3,19 | 0,0379 → 0,0786 | 0,0256 |
+| 64 | 1,87 → 4,13 | 0,0242 → 0,0814 | 0,0258 |
+| 128 | 1,79 → 8,01 | 0,0457 → 0,1497 | 0,0599 |
+
+Pooled ROC-AUC en yüksek **32** birimde (**0,7193**), balanced accuracy en yüksek **32** birimde (**%69,10**). 128 referansına göre 32 birim yaklaşık **%90,3 daha az parametre** kullanırken pooled balanced accuracy **0,60 yüzde puan** arttı. Pooled recall **1,93 yüzde puan** düştü ve F1 **0,0015** azaldı. En iyi checkpoint’ten son epoch’a ortalama validation loss artışı **16** birimde en düşüktü (**0,0160**), ancak pooled balanced accuracy de bu genişlikte en düşüktü. 32 birimde validation loss artışı **0,0256**, 128’de **0,0599** oldu. Bu karşılaştırma tek seed ve dört geliştirme fold’una dayanır.
+
+[Fold metrikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_accuracy.svg) · [ROC eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_confusion.svg)
+
 ## Deneysel sınırlılıklar
 
 - Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
