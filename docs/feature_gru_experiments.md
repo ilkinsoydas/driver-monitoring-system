@@ -328,6 +328,55 @@ Pooled ROC-AUC en yüksek **32** birimde (**0,7193**), balanced accuracy en yük
 
 MediaPipe + FeatureGRU + Attention için **hidden size 32 ve dropout 0,0** referans aday olarak seçildi. Model 5.794 parametreyle, 128 birimli modele göre yaklaşık %90,3 daha küçük. Son epoch accuracy farkı **3,19** yüzde puan, 128 birimde **8,01** yüzde puandı. Bu seçim deney protokolü içindir. Model ve CLI varsayılanları korunur.
 
+## MediaPipe Attention dropout karşılaştırması
+
+Hidden size 32 ve attention genişliği 64 sabit tutularak dropout 0,1, 0,2 ve 0,3 dört fold’da sıfırdan eğitildi. Dropout 0,0 kaydı yeniden eğitilmeden referans alındı. Ayrı bir [classifier dropout katmanı](../src/models/feature_gru.py) attention pooling çıktısına, linear classifier öncesinde uygulanır. GRU içi dropout 0 kaldı. Dört ayarın tamamı **5.794** öğrenilebilir parametreye sahip. Inference sırasında dropout devre dışı. Varsayılan dropout 0,0 ve önceki checkpoint’lerin strict yüklenmesi korundu.
+
+Tüm koşular üç MediaPipe girdisini, training fold’uyla sınırlı scaler’ı, batch 16, AdamW, öğrenme hızı 0,001, en fazla 50 epoch, patience 10, seed 42, MPS, sıfır worker ve kapalı augmentation ayarlarını paylaştı. Minimum validation loss checkpoint’i seçildi.
+
+### Dört fold ortalaması ve örneklem standart sapması
+
+Yüzde metriklerinin standart sapması yüzde puan cinsindendir.
+
+| Metrik | 0,0 | 0,1 | 0,2 | 0,3 |
+| --- | --- | --- | --- | --- |
+| Accuracy | %69,64 ± 4,36 | %68,38 ± 5,41 | %68,60 ± 5,75 | %67,93 ± 5,96 |
+| Precision | %70,33 ± 5,99 | %69,18 ± 6,78 | %69,60 ± 7,22 | %68,61 ± 7,78 |
+| Recall | %62,88 ± 7,19 | %60,47 ± 7,32 | %60,37 ± 7,57 | %60,80 ± 7,10 |
+| Specificity | %75,38 ± 8,70 | %75,19 ± 8,21 | %75,69 ± 8,37 | %73,96 ± 10,54 |
+| F1 | 0,6616 ± 0,0526 | 0,6437 ± 0,0627 | 0,6449 ± 0,0661 | 0,6424 ± 0,0612 |
+| Balanced accuracy | %69,13 ± 4,37 | %67,83 ± 5,39 | %68,03 ± 5,72 | %67,38 ± 5,84 |
+| ROC-AUC | 0,7203 ± 0,0575 | 0,7091 ± 0,0650 | 0,7074 ± 0,0658 | 0,7027 ± 0,0697 |
+| Validation loss | 0,6227 ± 0,0513 | 0,6243 ± 0,0521 | 0,6256 ± 0,0524 | 0,6267 ± 0,0524 |
+| Eğitim süresi (sn) | 65,99 ± 20,17 | 60,22 ± 28,68 | 60,92 ± 30,20 | 50,19 ± 15,62 |
+| Toplam fold süresi (sn) | 77,71 ± 23,15 | 70,66 ± 32,77 | 71,35 ± 34,36 | 59,01 ± 17,37 |
+
+### Birleşik OOF sonuçları
+
+Her ayar aynı 1.639 validation klibini bir kez puanladı. Confusion matrix satırları gerçek sınıfı, sütunları tahmini gösterir. Sıra yorgunluk yok ve yorgunluk var şeklindedir.
+
+| Dropout | Accuracy | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 0,0 | %69,43 | %62,89 | %75,32 | 0,6608 | %69,10 | 0,7193 | `[[650, 213], [288, 488]]` |
+| 0,1 | %68,03 | %60,18 | %75,09 | 0,6406 | %67,63 | 0,7105 | `[[648, 215], [309, 467]]` |
+| 0,2 | %68,21 | %60,05 | %75,55 | 0,6414 | %67,80 | 0,7087 | `[[652, 211], [310, 466]]` |
+| 0,3 | %67,60 | %60,57 | %73,93 | 0,6390 | %67,25 | 0,7047 | `[[638, 225], [306, 470]]` |
+
+### Genelleme farkları
+
+Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation loss eksi train loss olarak hesaplandı. Eğitim metriği dropout açıkken, validation metriği eval modunda kaydedildi. Bu yüzden özellikle training doğruluğundaki düşüş, tek başına overfitting azalması olarak yorumlanamaz.
+
+| Dropout | Ort. accuracy farkı en iyi → son (yp) | Ort. loss farkı en iyi → son | Ort. validation loss artışı |
+| --- | --- | --- | --- |
+| 0,0 | -0,09 → 3,19 | 0,0379 → 0,0786 | 0,0256 |
+| 0,1 | -1,52 → 1,77 | 0,0169 → 0,0691 | 0,0218 |
+| 0,2 | -1,85 → 1,02 | 0,0158 → 0,0672 | 0,0230 |
+| 0,3 | -1,41 → 1,55 | 0,0108 → 0,0579 | 0,0179 |
+
+**0,0 dropout referans aday olarak kaldı.** Üç dropout ayarı da son epoch’taki accuracy farkını ve validation loss artışını azalttı. Buna karşılık üçü de pooled accuracy, recall, F1, balanced accuracy ve ROC-AUC’de 0,0 referansının altında kaldı. 0,3 ayarında validation loss artışı en düşüktü (**0,0179**, referans **0,0256**). Pooled ROC-AUC **0,7047** idi, referans **0,7193**. Sonuçlar tek seed ve dört geliştirme fold’una aittir.
+
+[Fold metrikleri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_accuracy.svg) · [Pooled ROC](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_pooled_roc.svg)
+
 ## Deneysel sınırlılıklar
 
 - Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
