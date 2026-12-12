@@ -1,0 +1,205 @@
+# FeatureGRU deneyleri
+
+Bu belge, SUST-DDD geliştirme kümesinde dondurulmuş özelliklerle yapılan doğrulama, performans ve dört fold eğitim deneylerini kaydeder. Bağımsız test kümesi değerlendirilmedi. Yerel veri, cache, checkpoint ve çıktı dosyaları Git dışında tutulur. Çıktı bağlantıları, deneylerin bulunduğu çalışma alanından açılır.
+
+## Cache doğrulaması
+
+İki paket preprocessing raporundaki aynı **1.639** başarılı geliştirme klibini kapsıyor. Fold 0–3 validation sayıları **391, 471, 358, 419**. Video kimlikleri ve fold’lar eşleşti. Sürücü ve çekim grubu ayrıklığı metadata üzerinden kontrol edildi. Kalite nedeniyle çıkarılan 16 geliştirme klibi cache’lerde yer almıyor.
+
+- **EfficientNet-B0.** Her NPY klip için 100 × 1280 float32 değer içeriyor. Üretici branch’indeki `6390e19` çıkarıcısı ImageNet-1K `IMAGENET1K_V1` ağırlıklarını donduruyor, eval ve no-grad altında sabit ImageNet kanal normalizasyonu uyguluyor ve classifier öncesi uzamsal global average pooling çıktısını alıyor. Fine-tuning yok. Yerel manifestin altı alanı ve 1.639 satır sırası çıkarıcıyla uyumlu. Eksik veya bozuk dosya, NaN veya sonsuz değer bulunmadı. [Üretici kaynak kodu](https://github.com/ilkinsoydas/driver-monitoring-system/blob/6390e1975205c03f20111ce7f498ebc26243f186/src/models/efficientnet_b0.py#L6-L43)
+- **MediaPipe.** NPZ dosyaları 100 kare için EAR, MAR, `landmark_ok`, 0–99 kare indeksi, 10 Hz zaman damgası ve kaynak SHA-256 içeriyor. Bütün kaynak hash’leri işlenmiş videolarla eşleşti. 2.479/163.900 karede (%1,51) geçersiz ölçüm vardı. Ham iki değer bu karelerde NaN, maske False idi. Geçerli karelerde NaN veya sonsuz değer yoktu.
+- **Sekiz kliplik kontrol.** Her fold’dan iki sınıf, toplam sekiz farklı sürücü seçildi. Yeniden çıkarılan 800 karenin her biri cache’te en yakın satırı aynı indekste verdi. MPS göreli L2 farkı **%4,17–5,22**, kosinüs benzerliği **0,99865–0,99913** idi. Fark CPU’da OpenCV 4.14.0 ve 4.12.0 ile de görüldü. Bu sonuç örneklerdeki kare hizasını destekliyor. NPY dosyalarında kaynak hash’i veya kare indeksi yer almadığından cache’in üretim geçmişi ve tüm kliplerin hizası kesin olarak doğrulanamadı. Eğitimlerde hazır cache kullanıldı.
+
+[MPS kontrolü](../outputs/feature-cache-validation-3j7rdvb4/reextraction.csv) · [CPU OpenCV 4.14](../outputs/feature-cache-validation-ocr8b5hu/reextraction.csv) · [CPU OpenCV 4.12](../outputs/feature-cache-validation-4ydsmajd/reextraction.csv)
+
+## FeatureDataset ve FeatureGRU
+
+[FeatureDataset](../src/data/feature_dataset.py) geliştirme metadata’sını ve cache indekslerini doğrular, eski EfficientNet dosya yollarını tam video kimliğiyle çözer ve Fusion’da iki diziyi bu kimlikle eşler. MediaPipe scaler’ı her fold’da yalnızca training kliplerinin geçerli karelerine fit edilir. Validation aynı istatistikleri kullanır. Geçersiz kareler atılmaz ve model girdisinde `[0, 0, 0]` olarak korunur. Üç MediaPipe sütunu standartlaştırılmış EAR, standartlaştırılmış MAR ve `landmark_ok` değeridir.
+
+[FeatureGRU](../src/models/feature_gru.py), kare özelliklerini tek katmanlı, tek yönlü, `batch_first=True` GRU ile işler. Varsayılan gizli boyut 128. Last son gizli durumu, Mean zaman ortalamasını kullanır. Attention, `Linear(128, 64) → Tanh → Linear(64, 1, bias=False)` skorlarına zaman ekseninde softmax uygular ve GRU çıktılarının ağırlıklı toplamını iki sınıflı linear katmana verir. Çıkış ham logits. Ortak CNN ve video veri hattı korunmuştur.
+
+| Girdi | Klip boyutu | Last / Mean parametre | Attention parametre |
+|---|---:|---:|---:|
+| MediaPipe | 100 × 3 | 51.330 | 59.650 |
+| EfficientNet | 100 × 1280 | 541.698 | 550.018 |
+| Fusion | 100 × 1283 | 542.850 | 551.170 |
+
+## Hız benchmark’ı
+
+16 GB Apple M4 üzerinde Fold 0, MPS, attention ve gizli boyut 128 ile **60 ayar** ölçüldü. Üç mod, beş batch boyutu, iki worker sayısı ve dosya/RAM yüklemesi çaprazlandı. İki ısınma batch’inden sonra 12 training ve batch boyutuna göre 5–12 validation batch’i ölçüldü. Forward, backward, AdamW ve sonluluk kontrolleri 60 ayarın tamamında geçti.
+
+Tablodaki hücreler **training klip/sn / tahmini train + validation epoch saniyesi** biçimindedir. Tahmin 1.248 training ve 391 validation klibine ölçeklendi. Worker açılışı, RAM ön yüklemesi ve raporlama süreleri tahmine dahil değil. İki worker’lı benchmark’larda süreçler yeniden kullanıldı.
+
+### MediaPipe
+
+| Batch | Optimizer adımı | Dosya / 0 worker | Dosya / 2 worker | RAM / 0 worker | RAM / 2 worker |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 624 | 105,4 / 13,57 | 105,7 / 13,74 | 108,7 / 13,19 | 104,3 / 13,78 |
+| 8 | 156 | 361,0 / 4,14 | 381,6 / 3,75 | 432,3 / 3,29 | 419,7 / 3,40 |
+| 16 | 78 | 663,8 / 2,24 | 833,1 / 1,71 | 755,1 / 1,85 | 840,3 / 1,69 |
+| 32 | 39 | 1032,0 / 1,73 | 1643,4 / 0,87 | 1581,4 / 0,90 | 1578,0 / 0,90 |
+| 64 | 20 | 1638,9 / 0,96 | 3118,2 / 0,47 | 3407,1 / 0,43 | 3316,2 / 0,44 |
+
+### EfficientNet
+
+| Batch | Optimizer adımı | Dosya / 0 worker | Dosya / 2 worker | RAM / 0 worker | RAM / 2 worker |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 624 | 81,7 / 16,94 | 93,8 / 15,15 | 91,0 / 15,72 | 94,4 / 16,06 |
+| 8 | 156 | 309,6 / 4,72 | 357,2 / 3,94 | 335,5 / 4,27 | 379,9 / 3,71 |
+| 16 | 78 | 569,3 / 2,53 | 723,4 / 1,95 | 657,9 / 2,13 | 798,6 / 1,77 |
+| 32 | 39 | 910,3 / 1,84 | 1449,1 / 1,00 | 1452,7 / 1,10 | 1478,4 / 0,99 |
+| 64 | 20 | 1260,1 / 1,26 | 2475,9 / 0,59 | 1857,4 / 0,81 | 2180,4 / 0,66 |
+
+### Fusion
+
+| Batch | Optimizer adımı | Dosya / 0 worker | Dosya / 2 worker | RAM / 0 worker | RAM / 2 worker |
+| --- | --- | --- | --- | --- | --- |
+| 2 | 624 | 75,5 / 19,31 | 56,8 / 25,47 | 88,2 / 15,90 | 85,6 / 17,56 |
+| 8 | 156 | 281,8 / 5,15 | 310,0 / 4,63 | 317,4 / 4,37 | 385,3 / 3,66 |
+| 16 | 78 | 480,6 / 3,02 | 697,5 / 2,02 | 744,2 / 1,91 | 793,9 / 1,79 |
+| 32 | 39 | 681,0 / 2,33 | 1389,0 / 1,03 | 1224,2 / 1,19 | 1475,4 / 0,96 |
+| 64 | 20 | 936,3 / 1,60 | 2417,5 / 0,63 | 2071,5 / 0,70 | 2129,7 / 0,67 |
+
+MediaPipe, EfficientNet ve Fusion için training + validation RAM tamponları sırasıyla **1,89**, **800,31** ve **802,18 MiB** tuttu. En yüksek örneklenen RSS **2.619,6 MiB**, MPS sürücü tahsisi **1.090,7 MiB** idi. Paylaşılan sayfalar RSS’te birden fazla sayılabilir. Ayar bazında RSS, canlı MPS belleği, sürücü tahsisi ve ilk batch süreleri ham CSV’de bulunur.
+
+**Batch size 16**, hız ile optimizer güncelleme sıklığı arasında bir deney tercihiydi. Dosyadan sıfır worker ile batch 2’ye göre yaklaşık 6–7 kat daha kısa epoch tahmini verdi. Batch 16’da epoch başına **78** güncelleme kaldı. Batch 32 ve 64 bunu **39** ve **20**’ye düşürüyordu. Benchmark, batch boyutunun accuracy etkisini ölçmedi.
+
+Batch 16’da iki ısınmış worker dosya tabanlı geçişi yaklaşık **0,53–0,99 sn** hızlandırdı. Mevcut CLI worker’ları her epoch’ta yeniden başlatıyor ve ilk açılış maliyeti bu kazançtan büyüktü. Karşılaştırmalı eğitimlerde üç model de dosyadan ve sıfır worker ile çalıştı. RAM ön yüklemesi benchmark’a özeldi.
+
+[60 ayarın ham verisi](../outputs/featuregru-speed-grid-v0zvvk2s/grid.csv) · [Terminal tablosu](../outputs/featuregru-speed-grid-v0zvvk2s/comparison.txt) · [İlk MediaPipe pilot benchmark’ı](../outputs/featuregru-mediapipe-benchmark-x6bk962r/benchmark.csv)
+
+## Eğitim protokolü
+
+Her model ve fold sıfırdan başlatıldı. Ayarlar 50 epoch üst sınırı, batch size 16, gizli boyut 128, attention pooling, AdamW, learning rate 0,001, CrossEntropyLoss, seed 42, MPS, sıfır worker, augmentation kapalı ve patience 10. Checkpoint minimum validation loss ile seçildi. Dört fold raporu Fold 0’ın mevcut checkpoint ve tahminlerini kullandı. Fold 1–3 checkpoint’lerinin CPU değerlendirmesindeki sayımlar kaydedilmiş MPS validation sonuçlarıyla eşleşti.
+
+Pozitif sınıf `drowsiness`. Confusion matrix satırları gerçek sınıfı, sütunları tahmini gösterir. Her iki eksenin sırası `[not drowsiness, drowsiness]`. Eğitim süresi ilgili fold’un training fazlarının toplamıdır.
+
+### Fold bazlı sonuçlar
+
+#### MediaPipe
+
+| Fold | En iyi / son epoch | Val loss | Accuracy | Precision | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Eğitim sn | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 16 / 26 | 0,6594 | %67,52 | %66,18 | %70,62 | %64,47 | 0,6833 | %67,54 | 0,6830 | 60,0 | `[[127, 70], [57, 137]]` |
+| 1 | 20 / 30 | 0,6331 | %63,91 | %59,09 | %76,13 | %53,01 | 0,6654 | %64,57 | 0,7064 | 62,7 | `[[132, 117], [53, 169]]` |
+| 2 | 17 / 27 | 0,5664 | %74,58 | %83,06 | %59,54 | %88,65 | 0,6936 | %74,09 | 0,7966 | 63,5 | `[[164, 21], [70, 103]]` |
+| 3 | 13 / 23 | 0,6294 | %70,17 | %74,60 | %50,27 | %86,21 | 0,6006 | %68,24 | 0,7012 | 51,9 | `[[200, 32], [93, 94]]` |
+
+#### EfficientNet
+
+| Fold | En iyi / son epoch | Val loss | Accuracy | Precision | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Eğitim sn | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 2 / 12 | 0,7859 | %53,71 | %53,51 | %51,03 | %56,35 | 0,5224 | %53,69 | 0,5714 | 31,1 | `[[111, 86], [95, 99]]` |
+| 1 | 1 / 11 | 0,7037 | %57,54 | %56,32 | %44,14 | %69,48 | 0,4949 | %56,81 | 0,6085 | 22,2 | `[[173, 76], [124, 98]]` |
+| 2 | 4 / 14 | 0,5495 | %74,02 | %78,17 | %64,16 | %83,24 | 0,7048 | %73,70 | 0,7988 | 30,4 | `[[154, 31], [62, 111]]` |
+| 3 | 2 / 12 | 0,7335 | %57,04 | %52,26 | %43,32 | %68,10 | 0,4737 | %55,71 | 0,6051 | 32,8 | `[[158, 74], [106, 81]]` |
+
+#### Fusion
+
+| Fold | En iyi / son epoch | Val loss | Accuracy | Precision | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Eğitim sn | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 1 / 11 | 0,6830 | %64,45 | %62,67 | %70,10 | %58,88 | 0,6618 | %64,49 | 0,6564 | 29,0 | `[[116, 81], [58, 136]]` |
+| 1 | 1 / 11 | 0,7413 | %54,35 | %51,93 | %42,34 | %65,06 | 0,4665 | %53,70 | 0,6101 | 27,3 | `[[162, 87], [128, 94]]` |
+| 2 | 8 / 18 | 0,5603 | %67,04 | %65,19 | %68,21 | %65,95 | 0,6667 | %67,08 | 0,7804 | 49,9 | `[[122, 63], [55, 118]]` |
+| 3 | 3 / 13 | 0,6835 | %55,61 | %50,27 | %49,73 | %60,34 | 0,5000 | %55,04 | 0,6164 | 34,2 | `[[140, 92], [94, 93]]` |
+
+### Dört fold ortalaması ve örneklem standart sapması
+
+Her fold eşit ağırlıklı. Yüzde metriklerinde standart sapma yüzde puan cinsindendir.
+
+| Metrik | MediaPipe | EfficientNet | Fusion |
+| --- | --- | --- | --- |
+| Accuracy | %69,04 ± 4,50 | %60,58 ± 9,12 | %60,36 ± 6,32 |
+| Precision | %70,74 ± 10,38 | %60,07 ± 12,19 | %57,52 ± 7,51 |
+| Recall | %64,14 ± 11,54 | %50,66 ± 9,64 | %57,60 ± 13,71 |
+| Specificity | %73,08 ± 17,24 | %69,29 ± 11,01 | %62,56 ± 3,47 |
+| F1 | 0,6607 ± 0,0417 | 0,5490 ± 0,1058 | 0,5737 ± 0,1054 |
+| Balanced accuracy | %68,61 ± 3,99 | %59,98 ± 9,24 | %60,08 ± 6,70 |
+| ROC-AUC | 0,7218 ± 0,0509 | 0,6460 ± 0,1032 | 0,6658 ± 0,0791 |
+| Validation loss | 0,6221 ± 0,0394 | 0,6932 ± 0,1016 | 0,6670 ± 0,0762 |
+| Eğitim süresi (sn) | 59,54 ± 5,30 | 29,11 ± 4,71 | 35,11 ± 10,27 |
+
+### Birleşik out-of-fold sonuçları
+
+Her modelin 1.639 klibi kendi validation fold’undan bir kez puanlandı. Pooled metrikler klip tahminlerinden yeniden hesaplandı.
+
+| Model | Accuracy | Precision | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| MediaPipe | %68,70 | %67,70 | %64,82 | %72,19 | 0,6623 | %68,50 | 0,7157 | `[[623, 240], [273, 503]]` |
+| EfficientNet | %60,10 | %59,30 | %50,13 | %69,06 | 0,5433 | %59,60 | 0,6344 | `[[596, 267], [387, 389]]` |
+| Fusion | %59,85 | %57,72 | %56,83 | %62,57 | 0,5727 | %59,70 | 0,6617 | `[[540, 323], [335, 441]]` |
+| Yalnız landmark_ok | %52,84 | %50,14 | %71,65 | %35,92 | 0,5899 | %53,79 | 0,5566 | `[[310, 553], [220, 556]]` |
+
+[Rapor](../outputs/featuregru-4fold-comparison-ck3sVPBa/report.json) · [Fold CSV](../outputs/featuregru-4fold-comparison-ck3sVPBa/model_fold_metrics.csv) · [Model grafikleri](../outputs/featuregru-4fold-comparison-ck3sVPBa/model_comparison.svg) · [ROC eğrileri](../outputs/featuregru-4fold-comparison-ck3sVPBa/pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-4fold-comparison-ck3sVPBa/pooled_confusion_matrices.svg)
+
+### Eğitim–validation farkı
+
+Fark, training accuracy eksi validation accuracy olarak hesaplandı. Birim yüzde puan.
+
+| Model | Fold | En iyi epoch farkı | Son epoch farkı |
+| --- | --- | --- | --- |
+| MediaPipe | 0 | 3,79 | 12,03 |
+| MediaPipe | 1 | 8,95 | 12,50 |
+| MediaPipe | 2 | -4,95 | 2,45 |
+| MediaPipe | 3 | -0,66 | 5,04 |
+| EfficientNet | 0 | 25,86 | 34,96 |
+| EfficientNet | 1 | 14,30 | 48,07 |
+| EfficientNet | 2 | 8,10 | 25,24 |
+| EfficientNet | 3 | 18,53 | 36,19 |
+| Fusion | 0 | 4,14 | 32,83 |
+| Fusion | 1 | 17,14 | 39,34 |
+| Fusion | 2 | 21,10 | 25,57 |
+| Fusion | 3 | 24,39 | 32,53 |
+
+MediaPipe’ın ortalama farkı **1,79** yüzde puandan **8,01** yüzde puana çıktı. Son validation loss, dört fold’da da en düşük değerin üzerindeydi. Artış **0,0475–0,0886**. Bu, en iyi checkpoint sonrasında overfitting ile uyumlu. Fold 2 ve 3’te en iyi checkpoint farkı negatifti. EfficientNet ve Fusion’ın son epoch farkları MediaPipe’tan daha büyüktü. [Fold 0 loss eğrileri](../outputs/featuregru-fold0-comparison-ZWxIlyx3/fold0_loss_comparison.svg)
+
+## Landmark geçerlilik kontrolü
+
+Tek girdi klipteki geçersiz landmark karelerinin oranıydı. StandardScaler ve Logistic Regression her fold’da yalnızca training kliplerine fit edildi. Kontrol EAR, MAR veya EfficientNet özelliklerini kullanmadı.
+
+| Fold | ROC-AUC | Yorgunluk var geçersiz kare | Yorgunluk yok geçersiz kare |
+| --- | --- | --- | --- |
+| 0 | 0,6062 | %0,75 | %4,59 |
+| 1 | 0,5614 | %0,33 | %2,82 |
+| 2 | 0,5237 | %0,17 | %0,77 |
+| 3 | 0,5969 | %0,21 | %1,90 |
+
+Fold ROC-AUC **0,5720 ± 0,0376**, pooled ROC-AUC **0,5566**. Ölçüm başarısızlığı dört fold’da da sınıfla ilişkiliydi. Bu kontrol, toplam eksiklik oranının sinyalini ölçer. FeatureGRU’nun maske sütununa bağımlılığı veya eksik karelerin zaman örüntüsündeki ek sinyal ölçülmedi. [Kontrol fold metrikleri](../outputs/featuregru-4fold-comparison-ck3sVPBa/landmark_ok_fold_metrics.csv)
+
+## Önceki CNNGRU sonuçları
+
+Original CNNGRU Attention ve üç FeatureGRU modeli, aynı 1.639 geliştirme klibinin pooled OOF sonuçlarıyla karşılaştırıldı.
+
+| Model | Accuracy | Precision | Recall | Specificity | F1 | Balanced acc. | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CNNGRU Original Attention | %56,56 | %53,64 | %60,82 | %52,72 | 0,5700 | %56,77 | 0,5769 | `[[455, 408], [304, 472]]` |
+| FeatureGRU MediaPipe | %68,70 | %67,70 | %64,82 | %72,19 | 0,6623 | %68,50 | 0,7157 | `[[623, 240], [273, 503]]` |
+| FeatureGRU EfficientNet | %60,10 | %59,30 | %50,13 | %69,06 | 0,5433 | %59,60 | 0,6344 | `[[596, 267], [387, 389]]` |
+| FeatureGRU Fusion | %59,85 | %57,72 | %56,83 | %62,57 | 0,5727 | %59,70 | 0,6617 | `[[540, 323], [335, 441]]` |
+
+CNNGRU Attention’ın training süresi fold başına **568,05 ± 153,33 sn** idi. CNNGRU, batch 2, en fazla 30 epoch ve patience 7 ile çalıştırılmıştı. FeatureGRU süreleri önceden çıkarılmış cache’leri kullanır ve çıkarım maliyetini içermez. Sonuçlar, temsil ve eğitim protokolü birlikte değiştiği için kontrollü bir mimari ablation olarak yorumlanamaz.
+
+### Fold 0 referansları
+
+| Model | Accuracy | F1 | ROC-AUC |
+| --- | --- | --- | --- |
+| CNNGRU Original Last | %49,87 | 0,4842 | 0,4886 |
+| CNNGRU Original Mean | %48,59 | 0,2179 | 0,4913 |
+| CNNGRU Original Attention | %54,99 | 0,6777 | 0,5327 |
+| CNNGRU V2 Last | %43,73 | 0,1473 | — |
+| CNNGRU Original Last + augmentation | %42,20 | 0,1032 | — |
+| FeatureGRU MediaPipe | %67,52 | 0,6833 | 0,6830 |
+| FeatureGRU EfficientNet | %53,71 | 0,5224 | 0,5714 |
+| FeatureGRU Fusion | %64,45 | 0,6618 | 0,6564 |
+
+Önceki Original CNNGRU analizinde son 20 karenin gradyan duyarlılığı payı Fold 0’da Last için **%88,93**, Mean için **%16,65**, Attention için **%16,74** idi. Dondurulmuş Original CNN özelliklerinin Fold 0 linear probe ROC-AUC’si **0,4824–0,5181** aralığındaydı. FeatureGRU karşılaştırması farklı girdiler ve eğitilebilir bir zamansal başlık kullanıyor.
+
+[CNNGRU dört fold raporu](../outputs/cnngru-attention-oof-k97u1pfv/report.json) · [CNNGRU Fold 0 pooling analizi](../outputs/cnngru-pooling-temporal-5_903m_k/classification_metrics.csv) · [CNNGRU linear probe CSV](../outputs/cnngru-feature-separability-3lhno0uf/linear_probe_metrics.csv)
+
+## Deneysel sınırlılıklar
+
+- Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
+- EfficientNet cache’inin sayısal yeniden üretim farkı açıklanamadı. Fusion’ın tam kimlik eşleşmesi, kaynağı doğrulanmış kare bazlı bir EfficientNet manifestinin yerini tutmaz.
+- MediaPipe geçersizlik oranı sınıfa göre farklıydı. Tam modelin maskeye bağımlılığını ölçen bir ablation yapılmadı.
+- Pooled ROC-AUC farklı fold checkpoint’lerinden gelen skorları birlikte sıralar. Fold ortalaması her fold’a eşit ağırlık verir.
+- Benchmark’lar kısa ve ısınmış batch ölçümleridir. RAM ön yükleme, worker açılışı ve cache çıkarımı tahmini epoch sürelerine dahil edilmedi. Model metrikleri tek seed’e aittir.
