@@ -2,6 +2,8 @@ import csv
 import hashlib
 import tempfile
 import unittest
+from contextlib import redirect_stderr
+from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
@@ -146,6 +148,19 @@ class FeatureGRUTests(unittest.TestCase):
             self.assertEqual(args.dropout, 0.0)
         with patch("sys.argv", ["train", "--model", "featuregru", "--pooling", "attention", "--dropout", "0.2"]):
             self.assertEqual(parse_args().dropout, 0.2)
+
+    def test_weight_decay_default_matches_previous_adamw_and_accepts_zero(self) -> None:
+        model = FeatureGRU(3, 32, pooling="attention")
+        legacy = torch.optim.AdamW(model.parameters(), lr=0.001)
+        with patch("sys.argv", ["train"]):
+            self.assertEqual(parse_args().weight_decay, legacy.param_groups[0]["weight_decay"])
+        with patch("sys.argv", ["train", "--model", "featuregru", "--weight-decay", "0"]):
+            self.assertEqual(parse_args().weight_decay, 0.0)
+        for invalid in ("-0.001", "nan", "inf"):
+            with self.subTest(value=invalid):
+                with patch("sys.argv", ["train", "--weight-decay", invalid]), redirect_stderr(StringIO()):
+                    with self.assertRaises(SystemExit):
+                        parse_args()
 
 
 if __name__ == "__main__":

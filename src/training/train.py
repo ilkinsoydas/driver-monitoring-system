@@ -22,6 +22,8 @@ from .augmentation import VideoAugmentation
 from .engine import run_phase, synchronize
 from .reporting import save_comparison, save_fold_plots, write_csv, write_json
 
+DEFAULT_WEIGHT_DECAY = 0.01
+
 def positive_int(value: str) -> int:
     number = int(value)
     if number < 1:
@@ -41,6 +43,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dropout", type=float, default=0.0, help="FeatureGRU dropout before the classifier")
     parser.add_argument("--cnn", choices=("original", "v2"), default="original")
     parser.add_argument("--learning-rate", type=float, default=0.001)
+    parser.add_argument("--weight-decay", type=float, default=DEFAULT_WEIGHT_DECAY)
     parser.add_argument("--device", choices=("auto", "mps", "cpu", "cuda"), default="mps")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--num-workers", type=int, default=0)
@@ -66,6 +69,8 @@ def parse_args() -> argparse.Namespace:
         parser.error("--num-workers must be non-negative")
     if not np.isfinite(args.learning_rate) or args.learning_rate <= 0:
         parser.error("--learning-rate must be finite and positive")
+    if not np.isfinite(args.weight_decay) or args.weight_decay < 0:
+        parser.error("--weight-decay must be finite and non-negative")
     if not 0 <= args.seed < 2**32:
         parser.error("--seed must be between 0 and 4294967295")
     return args
@@ -133,7 +138,9 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
         raise ValueError(f"Data leakage: a processed video path appears in both sets for fold {fold}")
 
     model.to(device)
-    optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=args.learning_rate, weight_decay=args.weight_decay,
+    )
     criterion = nn.CrossEntropyLoss()
     augmentation = VideoAugmentation(seed=args.seed) if args.augment else None
     checkpoint = directory / "best.pt"
@@ -190,6 +197,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
                         "cnn": args.cnn,
                         "feature_mode": args.feature_mode,
                         "dropout": args.dropout,
+                        "weight_decay": args.weight_decay,
                         "model_state_dict": model.state_dict()}, temporary)
             temporary.replace(checkpoint)
             tqdm.write(f"Fold {fold} | best checkpoint saved at epoch {epoch}: {checkpoint}")
@@ -245,6 +253,8 @@ def main() -> None:
         model_name += f"-{args.feature_mode}"
     if args.dropout:
         model_name += f"-dropout-{args.dropout}"
+    if args.weight_decay != DEFAULT_WEIGHT_DECAY:
+        model_name += f"-wd-{args.weight_decay:g}"
     if args.cnn != "original":
         model_name += f"-{args.cnn}"
     if args.augment:
