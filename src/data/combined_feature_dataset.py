@@ -16,6 +16,7 @@ class CombinedFeatureDataset(Dataset):
         fold: int,
         project_root: str | Path = ".",
         frame_stride: int = 1,
+        use_temporal_features: bool = False,
     ) -> None:
 
         root = Path(project_root).resolve()
@@ -32,6 +33,7 @@ class CombinedFeatureDataset(Dataset):
             fold=fold,
             project_root=root,
             frame_stride=frame_stride,
+            use_temporal_features=use_temporal_features,
         )
 
         manifest = pd.read_csv(
@@ -125,6 +127,7 @@ def create_combined_feature_dataloader(
     project_root: str | Path = ".",
     driver_balanced_sampling: bool = False,
     frame_stride: int = 1,
+    use_temporal_features: bool = False,
 ) -> DataLoader:
 
     dataset = CombinedFeatureDataset(
@@ -132,6 +135,7 @@ def create_combined_feature_dataloader(
         fold=fold,
         project_root=project_root,
         frame_stride=frame_stride,
+        use_temporal_features=use_temporal_features,
     )
 
     sampler = None

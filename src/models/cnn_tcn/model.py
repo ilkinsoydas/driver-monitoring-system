@@ -33,9 +33,17 @@ class CNNTCN(nn.Module):
         elif feature_extractor == "combined":
             self.cnn = None
             self.input_dim = 1283
-        elif feature_extractor == "combined_projection":
+        elif feature_extractor in {
+            "combined_projection",
+            "combined_temporal_projection",
+        }:
             self.cnn = None
             self.input_dim = cnn_projection_dim + 32
+
+            mp_input_dim = (
+                9 if feature_extractor == "combined_temporal_projection"
+                else 3
+            )
 
             self.cnn_projection = nn.Sequential(
                 nn.Linear(1280, cnn_projection_dim),
@@ -43,7 +51,7 @@ class CNNTCN(nn.Module):
             )
 
             self.mediapipe_projection = nn.Sequential(
-                nn.Linear(3, 32),
+                nn.Linear(mp_input_dim, 32),
                 nn.ReLU(),
             )
         else:
@@ -65,11 +73,18 @@ class CNNTCN(nn.Module):
         self.classifier = nn.Linear(tcn_channels[-1], 2)
 
     def forward(self, inputs: Tensor) -> Tensor:
+
         features = self.cnn(inputs) if self.cnn is not None else inputs
-        if self.feature_extractor == "combined_projection":
+
+        if self.feature_extractor in {
+            "combined_projection",
+            "combined_temporal_projection",
+        }:
             features = cat([
                 self.cnn_projection(inputs[..., :1280]),
                 self.mediapipe_projection(inputs[..., 1280:]),
             ], dim=-1)
+
         temporal = self.tcn(features)
+
         return self.classifier(temporal[:, -1, :])

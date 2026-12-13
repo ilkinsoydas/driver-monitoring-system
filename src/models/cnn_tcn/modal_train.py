@@ -9,9 +9,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": "combined_projection_cnn4_tcn_channels_32_driver_balanced_50_frames_wd_0p001",
-    "feature_extractor": "combined_projection",
-    "cnn_projection_dim": 4,
+    "experiment_name": "combined_temporal_projection_cnn8_tcn_channels_32_driver_balanced_50_frames_wd_0p001",
+    "feature_extractor": "combined_temporal_projection",
+    "cnn_projection_dim": 8,
     "tcn_channels": 32,
     "frame_stride": 2,
     "driver_balanced_sampling": True,

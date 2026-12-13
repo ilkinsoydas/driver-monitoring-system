@@ -290,19 +290,47 @@ def train_fold(
         "mediapipe", "mediapipe_temporal"
     }:
         create_loader = create_mediapipe_dataloader
-    elif config.feature_extractor in {"combined", "combined_projection"}:
+    elif config.feature_extractor in {
+        "combined",
+        "combined_projection",
+        "combined_temporal_projection",
+    }:
         create_loader = create_combined_feature_dataloader
     else:
         raise ValueError(
             f"Geçersiz feature extractor: {config.feature_extractor}"
         )
-
+        
     loader_kwargs = {
         "fold": fold,
         "batch_size": config.batch_size,
         "num_workers": config.num_workers,
         "project_root": config.project_root,
     }
+
+    if config.feature_extractor in {
+        "efficientnet_b0",
+        "mediapipe",
+        "mediapipe_temporal",
+        "combined",
+        "combined_projection",
+        "combined_temporal_projection",
+    }:
+        loader_kwargs["frame_stride"] = config.frame_stride
+        loader_kwargs["driver_balanced_sampling"] = (
+            config.driver_balanced_sampling
+        )
+
+    if config.feature_extractor == "efficientnet_b0":
+        loader_kwargs["temporal_centering"] = (
+            config.temporal_centering
+        )
+
+    if config.feature_extractor in {
+        "mediapipe_temporal",
+        "combined_temporal_projection",
+    }:
+        loader_kwargs["use_temporal_features"] = True
 
     if config.feature_extractor in {
         "efficientnet_b0",
