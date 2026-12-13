@@ -30,7 +30,7 @@ EXPERIMENT_CONFIG = {
     "patience": 15,
 }
 
-image = (
+base_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install(
         "torch",
@@ -43,11 +43,8 @@ image = (
     )
     .workdir("/project")
     .env({"PYTHONPATH": "/project"})
-    .add_local_dir(
-        PROJECT_ROOT / "src",
-        remote_path="/project/src",
-    )
 )
+image = base_image.add_local_dir(PROJECT_ROOT / "src", remote_path="/project/src")
 
 data_volume = modal.Volume.from_name("driver-monitoring-data")
 output_volume = modal.Volume.from_name("driver-monitoring-outputs")

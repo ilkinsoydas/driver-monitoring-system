@@ -49,6 +49,7 @@ class TrainingConfig:
     temporal_pooling: str = "last"
     cnn_learning_rate: float = 0.0001
     augmented_features: bool = False
+    kernel_size: int = 3
     
 def create_optimizer(
     model: nn.Module,
@@ -438,6 +439,7 @@ def train_fold(
         cnn_projection_dim=config.cnn_projection_dim,
         cnn_projection_dropout=config.cnn_projection_dropout,
         temporal_pooling=config.temporal_pooling,
+        kernel_size=config.kernel_size,
     ).to(device)
 
     optimizer = create_optimizer(model, config)

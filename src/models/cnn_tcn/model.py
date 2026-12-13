@@ -14,10 +14,11 @@ class CNNTCN(nn.Module):
         cnn_projection_dim: int = 32,
         cnn_projection_dropout: float = 0.0,
         temporal_pooling: str = "last",
+        kernel_size: int = 3,
     ) -> None:
         super().__init__()
-        if len(tcn_channels) != 5 or any(c <= 0 for c in tcn_channels):
-            raise ValueError("Beş pozitif kanal değeri girilmelidir.")
+        if not tcn_channels or any(c <= 0 for c in tcn_channels):
+            raise ValueError("Pozitif kanal değerleri girilmelidir.")
         if temporal_pooling not in {"last", "mean"}:
             raise ValueError("Geçersiz temporal pooling yöntemi.")
 
@@ -76,8 +77,8 @@ class CNNTCN(nn.Module):
         self.tcn = TCN(
             num_inputs=self.input_dim,
             num_channels=list(tcn_channels),
-            kernel_size=3,
-            dilations=[1, 2, 4, 8, 16],
+            kernel_size=kernel_size,
+            dilations=[2**i for i in range(len(tcn_channels))],
             dropout=dropout,
             causal=True,
             activation="relu",
