@@ -563,3 +563,113 @@ Birleşik validation verisinde Spearman ρ, PERCLOS ile en uzun kapanma arasınd
 Geçerli kare ortalaması normal kliplerde 97,46, yorgun kliplerde 99,63’tü. Böylece geçersiz kareyi kapalı saymasak da gözlenebilirlik ve pencere bütünlüğü sınıflar arasında farklı kalıyor. Toplam 7.496 kapanma dizisinin 604’ü klip sınırı veya geçersiz kare nedeniyle sansürlüydü. Süreler gözlenen alt sınırdır. 10 saniyelik kliplerden dakikaya ölçeklenen sıklık, kısa klip oynaklığı taşır. Tek eşik etrafındaki ardışık geçişler gerçek göz kırpma sayısı olarak yorumlanmamalıdır.
 
 [Histogramlar](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/histogram.svg) · [Boxplotlar](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/boxplot.svg) · [Sürücü grafikleri](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/drivers.svg) · [Zamansal profiller](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/temporal_profiles.svg) · [Spearman grafiği](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/spearman.svg) · [Klip CSV](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/validation_clips.csv) · [Fold ROC-AUC](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/fold_discrimination.csv)
+
+## FeatureGRU nedensel zamansal özellik deneyleri
+
+Ablasyonda en yüksek pooled ROC-AUC ve balanced accuracy değerlerini veren EAR + MAR + `landmark_ok` modeli referans alındı. Referansın dört checkpoint’i ve OOF kayıtları yeniden kullanıldı. Beş ek özellik kombinasyonu dört sürücü fold’unda MPS ile eğitildi. Hidden size 32, attention size 64, dropout 0, AdamW weight decay 0,01, learning rate 0,001, batch size 16, en fazla 50 epoch, patience 10, seed 42 ve num workers 0 tüm koşullarda sabitti. Checkpoint minimum validation loss ile seçildi. Bağımsız test kullanılmadı.
+
+Her ek kanal, o an ve geçmiş üzerinden kare başına yeniden hesaplandı. 10 FPS’de Rolling EAR Mean mevcut kare dahil beş ardışık geçerli EAR değerinin ortalamasıdır. İlk dört karede ve eksik ölçüm içeren pencerelerde tanımsız kalır. Rolling PERCLOS mevcut kare dahil en çok 20 karede eşiğin altındaki geçerli karelerin tüm geçerli karelere oranıdır. Klip başında pencere gözlenen geçmiş kadar kısadır. Pencerede geçmişteki geçersiz kareler pay ve paydadan çıkarılır, mevcut kare geçersizse kanal tanımsızdır. Kapanma süresi mevcut kesintisiz kapalı dizideki kare sayısının 0,1 saniyeyle çarpımıdır. Geçerli açık karede sıfırdır. Geçersiz kare süreyi sıfırlar ve kendi ölçümü tanımsızdır. Klip başında süren kapanmanın başlangıcı gözlenemediğinden süre klipteki ilk örnekten itibaren sayılır.
+
+Fold eşiği, training normal kliplerinde sürücü başına geçerli EAR medyanlarının medyanının 0,8 katıdır. Referans ölçümleri ve ek kanallar yalnızca training fold’dan hesaplanan ortalama ve standart sapmayla standardize edildi. Tanımsız ek ölçümler fit dışında tutuldu ve standardizasyondan sonra 0 ile dolduruldu. `landmark_ok` korundu. Sıraya göre ek kanallar `--temporal-features` ile seçilebilir. Seçim config ve checkpoint metadata’sına, eşik ve ek kanal ölçekleri config dosyasına kaydedildi. Cache dosyaları değişmedi.
+
+### Fold ve pooled sonuçları
+
+| Koşul | Fold | Parametre | En iyi / son epoch | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Validation loss | Eğitim (sn) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Referans | 0 | 5794 | 28 / 38 | 0,6547 | 0,6513 | 0,6546 | 0,6548 | 0,6530 | 0,6547 | 0,6751 | 0,6628 | 95,94 |
+| Referans | 1 | 5794 | 12 / 22 | 0,6794 | 0,6636 | 0,6486 | 0,7068 | 0,6560 | 0,6777 | 0,7069 | 0,6511 | 51,96 |
+| Referans | 2 | 5794 | 12 / 22 | 0,7570 | 0,7829 | 0,6879 | 0,8216 | 0,7323 | 0,7547 | 0,8043 | 0,5488 | 57,95 |
+| Referans | 3 | 5794 | 13 / 23 | 0,6945 | 0,7153 | 0,5241 | 0,8319 | 0,6049 | 0,6780 | 0,6950 | 0,6280 | 58,12 |
+| + Rolling EAR Mean | 0 | 5890 | 15 / 25 | 0,6343 | 0,6269 | 0,6495 | 0,6193 | 0,6380 | 0,6344 | 0,6661 | 0,6716 | 64,28 |
+| + Rolling EAR Mean | 1 | 5890 | 18 / 28 | 0,6582 | 0,6169 | 0,7252 | 0,5984 | 0,6667 | 0,6618 | 0,7140 | 0,6258 | 68,84 |
+| + Rolling EAR Mean | 2 | 5890 | 7 / 17 | 0,7179 | 0,7687 | 0,5954 | 0,8324 | 0,6710 | 0,7139 | 0,7889 | 0,5550 | 46,77 |
+| + Rolling EAR Mean | 3 | 5890 | 24 / 34 | 0,6897 | 0,6993 | 0,5348 | 0,8147 | 0,6061 | 0,6747 | 0,6996 | 0,6312 | 88,37 |
+| + PERCLOS | 0 | 5890 | 18 / 28 | 0,6343 | 0,6364 | 0,6134 | 0,6548 | 0,6247 | 0,6341 | 0,6771 | 0,6599 | 74,63 |
+| + PERCLOS | 1 | 5890 | 1 / 11 | 0,6582 | 0,6406 | 0,6261 | 0,6867 | 0,6333 | 0,6564 | 0,6542 | 0,6617 | 27,37 |
+| + PERCLOS | 2 | 5890 | 7 / 17 | 0,7626 | 0,8667 | 0,6012 | 0,9135 | 0,7099 | 0,7573 | 0,8144 | 0,5447 | 46,36 |
+| + PERCLOS | 3 | 5890 | 17 / 27 | 0,6516 | 0,6434 | 0,4920 | 0,7802 | 0,5576 | 0,6361 | 0,6827 | 0,6377 | 70,31 |
+| + Kapanma süresi | 0 | 5890 | 1 / 11 | 0,5320 | 0,5433 | 0,3557 | 0,7056 | 0,4299 | 0,5306 | 0,5836 | 0,6895 | 29,57 |
+| + Kapanma süresi | 1 | 5890 | 18 / 28 | 0,6454 | 0,5993 | 0,7477 | 0,5542 | 0,6653 | 0,6510 | 0,7054 | 0,6518 | 69,77 |
+| + Kapanma süresi | 2 | 5890 | 7 / 17 | 0,7207 | 0,7589 | 0,6185 | 0,8162 | 0,6815 | 0,7174 | 0,7918 | 0,5632 | 47,12 |
+| + Kapanma süresi | 3 | 5890 | 17 / 27 | 0,6730 | 0,6603 | 0,5508 | 0,7716 | 0,6006 | 0,6612 | 0,6925 | 0,6311 | 71,32 |
+| + Rolling EAR Mean + PERCLOS | 0 | 5986 | 23 / 33 | 0,6317 | 0,6389 | 0,5928 | 0,6701 | 0,6150 | 0,6314 | 0,6610 | 0,6717 | 86,62 |
+| + Rolling EAR Mean + PERCLOS | 1 | 5986 | 1 / 11 | 0,6497 | 0,6213 | 0,6577 | 0,6426 | 0,6389 | 0,6501 | 0,6826 | 0,6504 | 27,42 |
+| + Rolling EAR Mean + PERCLOS | 2 | 5986 | 8 / 18 | 0,7430 | 0,8045 | 0,6185 | 0,8595 | 0,6993 | 0,7390 | 0,8017 | 0,5520 | 49,25 |
+| + Rolling EAR Mean + PERCLOS | 3 | 5986 | 9 / 19 | 0,6587 | 0,6375 | 0,5455 | 0,7500 | 0,5879 | 0,6477 | 0,6939 | 0,6264 | 49,86 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 0 | 6082 | 30 / 40 | 0,6803 | 0,6667 | 0,7113 | 0,6497 | 0,6883 | 0,6805 | 0,6911 | 0,6706 | 102,07 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 1 | 6082 | 1 / 11 | 0,6412 | 0,6293 | 0,5811 | 0,6948 | 0,6042 | 0,6379 | 0,6776 | 0,6416 | 26,23 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 2 | 6082 | 5 / 15 | 0,7598 | 0,8718 | 0,5896 | 0,9189 | 0,7034 | 0,7543 | 0,8276 | 0,5473 | 39,44 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 3 | 6082 | 8 / 18 | 0,6587 | 0,6447 | 0,5241 | 0,7672 | 0,5782 | 0,6457 | 0,6792 | 0,6319 | 45,73 |
+
+### Dört fold ortalaması ve örneklem standart sapması
+
+| Metrik | Referans | + Rolling EAR Mean | + PERCLOS | + Kapanma süresi | + Rolling EAR Mean + PERCLOS | + Rolling EAR Mean + PERCLOS + Kapanma süresi |
+| --- | --- | --- | --- | --- | --- | --- |
+| Accuracy | 0,6964 ± 0,0436 | 0,6750 ± 0,0365 | 0,6766 ± 0,0582 | 0,6428 ± 0,0801 | 0,6708 ± 0,0494 | 0,6850 ± 0,0524 |
+| Precision | 0,7033 ± 0,0599 | 0,6779 ± 0,0708 | 0,6967 ± 0,1133 | 0,6404 ± 0,0923 | 0,6755 ± 0,0863 | 0,7031 ± 0,1135 |
+| Recall | 0,6288 ± 0,0719 | 0,6262 ± 0,0810 | 0,5832 ± 0,0616 | 0,5682 ± 0,1635 | 0,6036 ± 0,0471 | 0,6015 ± 0,0788 |
+| Specificity | 0,7538 ± 0,0870 | 0,7162 ± 0,1245 | 0,7588 ± 0,1160 | 0,7119 ± 0,1145 | 0,7305 ± 0,0973 | 0,7577 ± 0,1179 |
+| F1 | 0,6616 ± 0,0526 | 0,6454 ± 0,0301 | 0,6314 ± 0,0623 | 0,5943 ± 0,1151 | 0,6353 ± 0,0475 | 0,6435 ± 0,0617 |
+| Balanced accuracy | 0,6913 ± 0,0437 | 0,6712 ± 0,0331 | 0,6710 ± 0,0584 | 0,6400 ± 0,0786 | 0,6671 ± 0,0487 | 0,6796 ± 0,0531 |
+| ROC-AUC | 0,7203 ± 0,0575 | 0,7172 ± 0,0519 | 0,7071 ± 0,0726 | 0,6934 ± 0,0854 | 0,7098 ± 0,0628 | 0,7189 ± 0,0727 |
+| Validation loss | 0,6227 ± 0,0513 | 0,6209 ± 0,0485 | 0,6260 ± 0,0553 | 0,6339 ± 0,0530 | 0,6251 ± 0,0522 | 0,6229 ± 0,0530 |
+| Eğitim (sn) | 65,99 ± 20,17 | 67,06 ± 17,09 | 54,67 ± 22,04 | 54,44 ± 19,93 | 53,29 ± 24,55 | 53,37 ± 33,47 |
+
+### Birleşik OOF
+
+Her koşul aynı 1.639 validation klibini bir kez puanladı. Confusion matrix satırları gerçek, sütunları tahmin edilen etikettir. Sınıf sırası normal ve yorgundur.
+
+| Koşul | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Referans | 0,6943 | 0,6961 | 0,6289 | 0,7532 | 0,6608 | 0,6910 | 0,7193 | `[[650, 213], [288, 488]]` |
+| + Rolling EAR Mean | 0,6736 | 0,6631 | 0,6314 | 0,7115 | 0,6469 | 0,6715 | 0,7161 | `[[614, 249], [286, 490]]` |
+| + PERCLOS | 0,6736 | 0,6807 | 0,5851 | 0,7532 | 0,6292 | 0,6691 | 0,7048 | `[[650, 213], [322, 454]]` |
+| + Kapanma süresi | 0,6419 | 0,6348 | 0,5735 | 0,7034 | 0,6026 | 0,6384 | 0,6955 | `[[607, 256], [331, 445]]` |
+| + Rolling EAR Mean + PERCLOS | 0,6681 | 0,6638 | 0,6057 | 0,7242 | 0,6334 | 0,6649 | 0,7069 | `[[625, 238], [306, 470]]` |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 0,6809 | 0,6858 | 0,6018 | 0,7520 | 0,6410 | 0,6769 | 0,7161 | `[[649, 214], [309, 467]]` |
+
+### Overfitting
+
+Accuracy farkı train accuracy eksi validation accuracy. Loss farkı validation loss eksi train loss. Validation loss artışı son epoch ile minimum validation loss arasındaki farktır.
+
+| Koşul | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | Validation loss artışı |
+| --- | --- | --- | --- |
+| Referans | -0,09 → 3,19 | 0,0379 → 0,0786 | 0,0256 |
+| + Rolling EAR Mean | 1,53 → 4,57 | 0,0280 → 0,0882 | 0,0374 |
+| + PERCLOS | -1,61 → 5,31 | 0,0104 → 0,0725 | 0,0252 |
+| + Kapanma süresi | 2,65 → 4,74 | 0,0164 → 0,0693 | 0,0179 |
+| + Rolling EAR Mean + PERCLOS | 0,24 → 4,33 | 0,0189 → 0,0832 | 0,0315 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | -2,98 → 4,10 | 0,0073 → 0,0782 | 0,0313 |
+
+| Koşul | Fold | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | Validation loss artışı |
+| --- | --- | --- | --- | --- |
+| Referans | 0 | 6,16 → 8,18 | 0,1018 → 0,1494 | 0,0364 |
+| Referans | 1 | 1,84 → 7,92 | 0,0649 → 0,1018 | 0,0267 |
+| Referans | 2 | -8,17 → -6,85 | -0,0548 → -0,0097 | 0,0284 |
+| Referans | 3 | -0,19 → 3,49 | 0,0398 → 0,0729 | 0,0108 |
+| + Rolling EAR Mean | 0 | 6,52 → 8,32 | 0,0870 → 0,1039 | 0,0006 |
+| + Rolling EAR Mean | 1 | 5,50 → 7,50 | 0,0483 → 0,1301 | 0,0703 |
+| + Rolling EAR Mean | 2 | -8,01 → -4,44 | -0,0815 → -0,0168 | 0,0222 |
+| + Rolling EAR Mean | 3 | 2,09 → 6,92 | 0,0582 → 0,1355 | 0,0567 |
+| + PERCLOS | 0 | 6,85 → 12,00 | 0,0804 → 0,1262 | 0,0234 |
+| + PERCLOS | 1 | -6,14 → 7,47 | -0,0004 → 0,0935 | 0,0318 |
+| + PERCLOS | 2 | -12,09 → -4,94 | -0,0930 → -0,0296 | 0,0194 |
+| + PERCLOS | 3 | 4,93 → 6,71 | 0,0547 → 0,0997 | 0,0259 |
+| + Kapanma süresi | 0 | 9,30 → 12,02 | 0,0261 → 0,1015 | 0,0040 |
+| + Kapanma süresi | 1 | 7,20 → 8,73 | 0,0740 → 0,1355 | 0,0509 |
+| + Kapanma süresi | 2 | -8,76 → -5,83 | -0,0801 → -0,0260 | 0,0092 |
+| + Kapanma süresi | 3 | 2,86 → 4,02 | 0,0455 → 0,0661 | 0,0073 |
+| + Rolling EAR Mean + PERCLOS | 0 | 8,94 → 8,61 | 0,1173 → 0,1609 | 0,0244 |
+| + Rolling EAR Mean + PERCLOS | 1 | -2,47 → 6,94 | -0,0072 → 0,0849 | 0,0252 |
+| + Rolling EAR Mean + PERCLOS | 2 | -8,26 → -2,95 | -0,0682 → 0,0233 | 0,0572 |
+| + Rolling EAR Mean + PERCLOS | 3 | 2,74 → 4,71 | 0,0337 → 0,0637 | 0,0190 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 0 | 3,44 → 10,23 | 0,1177 → 0,1510 | 0,0184 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 1 | -4,96 → 5,27 | -0,0271 → 0,0798 | 0,0317 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 2 | -12,82 → -3,85 | -0,0948 → 0,0112 | 0,0557 |
+| + Rolling EAR Mean + PERCLOS + Kapanma süresi | 3 | 2,41 → 4,77 | 0,0336 → 0,0709 | 0,0193 |
+
+Üç kanallı referans en yüksek pooled accuracy, F1, balanced accuracy ve ROC-AUC değerlerini korudu. Beş yeni koşul arasında üç ek kanalı birleştiren koşul en yüksek pooled ROC-AUC değerine ulaştı (0,71614). Referansa göre 21 ek yanlış negatif ve bir ek yanlış pozitif üretti. Rolling EAR Mean tek başına benzer pooled ROC-AUC verdi (0,71606) ve iki daha az yanlış negatif karşılığında 36 ek yanlış pozitif üretti. Ortalama son epoch accuracy farkı tüm ek kanal koşullarında referansın 3,19 yüzde puanını aştı. Kapanma süresi tek başına validation loss artışını 0,0256’dan 0,0179’a düşürdü ancak en düşük pooled balanced accuracy’yi verdi (%63,84). Bu sonuçlarla referans korundu.
+
+Yeni kanal başına GRU giriş ağırlıklarına 96 parametre eklendi. Sonuçlar tek seed ve geliştirme fold’larına aittir. Eşik altı EAR, göz kapağı kapanma ölçümünün yaklaşık göstergesidir.
+
+[Fold metrikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/fold_metrics.csv) · [Ortalama ve standart sapmalar](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/fold_mean_std.csv) · [OOF metrikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/pooled_metrics.csv) · [Confusion matrix](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_pooled_confusion.svg) · [ROC eğrileri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_pooled_roc.svg) · [Loss grafikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_overfitting_loss.svg) · [Accuracy grafikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_overfitting_accuracy.svg)
