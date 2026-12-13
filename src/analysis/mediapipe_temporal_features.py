@@ -9,12 +9,10 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 from src.data.feature_dataset import FeatureDataset, read_index, read_landmarks
+from src.data.mediapipe_temporal import FPS, WINDOW, OPEN_REFERENCE_RATIO, closure_threshold
 from src.experiment_outputs import FEATURE_VALIDATION
 from src.training.reporting import plt, write_json
 
-FPS = 10
-WINDOW = 5
-OPEN_REFERENCE_RATIO = 0.8
 METRICS = (
     "abs_delta_ear", "abs_delta_mar", "rolling_ear_mean", "rolling_ear_std",
     "perclos_proxy", "longest_closure_s", "closure_onsets_per_min",
@@ -33,19 +31,6 @@ def temporal_measurements(values: np.ndarray, valid: np.ndarray) -> tuple[np.nda
     means[WINDOW - 1:][complete] = windows[complete].mean(axis=1)
     stds[WINDOW - 1:][complete] = windows[complete].std(axis=1)
     return delta[:, 0], delta[:, 1], means, stds
-
-
-def closure_threshold(training: list[tuple[str, int, np.ndarray]]) -> float:
-    """Use 80% of the median driver-level normal-training EAR median."""
-    by_driver: dict[str, list[np.ndarray]] = {}
-    for driver, label, valid_ear in training:
-        if label == 0 and valid_ear.size:
-            by_driver.setdefault(driver, []).append(valid_ear)
-    if not by_driver:
-        raise ValueError("No valid normal training EAR observations")
-    return float(OPEN_REFERENCE_RATIO * np.median([
-        np.median(np.concatenate(clips)) for clips in by_driver.values()
-    ]))
 
 
 def closure_measurements(ear: np.ndarray, valid: np.ndarray, threshold: float) -> dict:

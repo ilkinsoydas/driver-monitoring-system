@@ -17,6 +17,7 @@ from src.data import create_video_dataloader
 from src.data.feature_dataset import (
     DEFAULT_MEDIAPIPE_FEATURES, FEATURE_DIMS, MEDIAPIPE_FEATURE_COLUMNS, create_feature_dataloader,
 )
+from src.data.mediapipe_temporal import TEMPORAL_FEATURES
 from src.experiment_outputs import OUTPUT_CATEGORIES, training_output_root
 from src.models import CNNGRU
 from src.models.feature_gru import FeatureGRU
@@ -39,6 +40,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model", choices=("cnngru", "featuregru"), default="cnngru")
     parser.add_argument("--feature-mode", choices=FEATURE_DIMS)
     parser.add_argument("--mediapipe-features", choices=MEDIAPIPE_FEATURE_COLUMNS)
+    parser.add_argument("--temporal-features", choices=TEMPORAL_FEATURES, nargs="+", default=[])
     parser.add_argument("--fold", type=int, choices=range(4), nargs="+", default=list(range(4)))
     parser.add_argument("--epochs", type=positive_int, default=30)
     parser.add_argument("--batch-size", type=positive_int, default=2)
@@ -73,6 +75,11 @@ def parse_args() -> argparse.Namespace:
         parser.error("--mediapipe-features requires FeatureGRU with mediapipe mode")
     if args.feature_mode in ("mediapipe", "fusion"):
         args.mediapipe_features = args.mediapipe_features or DEFAULT_MEDIAPIPE_FEATURES
+    if args.temporal_features:
+        if args.feature_mode != "mediapipe" or args.mediapipe_features != DEFAULT_MEDIAPIPE_FEATURES:
+            parser.error("--temporal-features requires the three-channel MediaPipe reference")
+        if len(set(args.temporal_features)) != len(args.temporal_features):
+            parser.error("--temporal-features must be unique")
     if len(set(args.fold)) != len(args.fold):
         parser.error("folds must be unique")
     if args.num_workers < 0:
@@ -135,6 +142,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
     if args.model == "featuregru":
         if args.mediapipe_features is not None:
             loader_options["mediapipe_features"] = args.mediapipe_features
+        loader_options["temporal_features"] = tuple(args.temporal_features)
         train = create_feature_dataloader("train", mode=args.feature_mode, **loader_options)
         validation = create_feature_dataloader("validation", mode=args.feature_mode, **loader_options)
         model = FeatureGRU(
@@ -167,6 +175,13 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
         "validation_samples": len(validation.dataset),
         "torch_version": str(torch.__version__),
     }
+    if args.temporal_features:
+        mean, std = train.dataset.temporal_scaler
+        config["temporal_calibration"] = {
+            "ear_threshold": train.dataset.ear_threshold,
+            "mean": mean.tolist(),
+            "std": std.tolist(),
+        }
     write_json(directory / "config.json", config)
 
     history = []
@@ -209,6 +224,7 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
                         "cnn": args.cnn,
                         "feature_mode": args.feature_mode,
                         "mediapipe_features": args.mediapipe_features,
+                        "temporal_features": args.temporal_features,
                         "dropout": args.dropout,
                         "weight_decay": args.weight_decay,
                         "model_state_dict": model.state_dict()}, temporary)
@@ -271,6 +287,8 @@ def main() -> None:
         model_name += f"-{args.feature_mode}"
     if args.mediapipe_features not in (None, DEFAULT_MEDIAPIPE_FEATURES):
         model_name += f"-{args.mediapipe_features}"
+    if args.temporal_features:
+        model_name += "-" + "-".join(args.temporal_features)
     if args.dropout:
         model_name += f"-dropout-{args.dropout}"
     if args.weight_decay != DEFAULT_WEIGHT_DECAY:

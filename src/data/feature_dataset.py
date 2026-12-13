@@ -15,6 +15,8 @@ import torch
 from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
+from .mediapipe_temporal import TEMPORAL_FEATURES, closure_threshold, temporal_channels
+
 FEATURE_DIMS = {"mediapipe": 3, "efficientnet": 1280, "fusion": 1283}
 DEFAULT_MEDIAPIPE_FEATURES = "ear-mar-landmark-ok"
 MEDIAPIPE_FEATURE_COLUMNS = {
@@ -71,7 +73,7 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
 
     def __init__(
         self, split: str, fold: int, mode: str, *, project_root: str | Path = ".",
-        mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
+        mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES, temporal_features: tuple[str, ...] = (),
     ) -> None:
         if split not in ("train", "validation") or fold not in range(4) or mode not in FEATURE_DIMS:
             raise ValueError("Expected train/validation, fold 0–3, and a supported feature mode")
@@ -79,9 +81,19 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             raise ValueError(f"Unsupported MediaPipe feature selection: {mediapipe_features}")
         if mode != "mediapipe" and mediapipe_features != DEFAULT_MEDIAPIPE_FEATURES:
             raise ValueError("MediaPipe feature selection requires mediapipe mode")
+        if temporal_features and (mode != "mediapipe" or mediapipe_features != DEFAULT_MEDIAPIPE_FEATURES):
+            raise ValueError("Temporal features require the three-channel MediaPipe reference")
+        if len(set(temporal_features)) != len(temporal_features) or any(
+            name not in TEMPORAL_FEATURES for name in temporal_features
+        ):
+            raise ValueError("Expected unique supported temporal features")
+        self.temporal_columns = tuple(TEMPORAL_FEATURES.index(name) for name in temporal_features)
+        self.ear_threshold = None
+        self.temporal_scaler = None
         self.mode = mode
         self.mediapipe_columns = MEDIAPIPE_FEATURE_COLUMNS[mediapipe_features]
         self.feature_dim = len(self.mediapipe_columns) if mode == "mediapipe" else FEATURE_DIMS[mode]
+        self.feature_dim += len(self.temporal_columns)
         root = Path(project_root).resolve()
         metadata = root / "data/metadata"
         splits = read_index(metadata / "data_splits.csv", "göreli dosya yolu", ";")
@@ -157,15 +169,32 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
         self.scaler = None
         if mp is not None:
             valid_training = []
+            temporal_training = []
             for sample in samples:
                 if sample.fold != fold:
                     values, valid = read_landmarks(sample)
                     valid_training.append(values[valid])
+                    if self.temporal_columns:
+                        temporal_training.append((sample, values, valid))
             if not valid_training or not sum(len(values) for values in valid_training):
                 raise ValueError(f"No valid MediaPipe training frames for fold {fold}")
             training = np.concatenate(valid_training)
             std = training.std(axis=0)
             self.scaler = training.mean(axis=0), np.where(std > 0, std, 1)
+            if self.temporal_columns:
+                self.ear_threshold = closure_threshold([
+                    (eligible[sample.video_id]["driver_id"], sample.label, values[valid, 0])
+                    for sample, values, valid in temporal_training
+                ])
+                features = np.concatenate([
+                    temporal_channels(values[:, 0], valid, self.ear_threshold)[:, self.temporal_columns]
+                    for _, values, valid in temporal_training
+                ])
+                if not np.isfinite(features).any(axis=0).all():
+                    raise ValueError(f"No observable temporal training measurements for fold {fold}")
+                temporal_std = np.nanstd(features, axis=0)
+                self.temporal_scaler = np.nanmean(features, axis=0), np.where(temporal_std > 0, temporal_std, 1)
+
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -190,15 +219,20 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             if len(self.mediapipe_columns) != features.shape[1]:
                 features = features[:, self.mediapipe_columns]
             chunks.append(features)
+            if self.temporal_columns:
+                values = temporal_channels(values[:, 0], valid, self.ear_threshold)[:, self.temporal_columns]
+                mean, std = self.temporal_scaler
+                standardized = (values - mean) / std
+                chunks.append(np.where(np.isnan(standardized), 0, standardized).astype(np.float32))
         features = chunks[0] if len(chunks) == 1 else np.concatenate(chunks, axis=1)
         return torch.from_numpy(features), sample.label
 
 
 def create_feature_dataloader(
     split: str, fold: int, *, mode: str, batch_size: int = 2, num_workers: int = 0,
-    project_root: str | Path = ".", mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
+    project_root: str | Path = ".", mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES, temporal_features: tuple[str, ...] = (),
 ) -> DataLoader:
     dataset = FeatureDataset(
-        split, fold, mode, project_root=project_root, mediapipe_features=mediapipe_features,
+        split, fold, mode, project_root=project_root, mediapipe_features=mediapipe_features, temporal_features=temporal_features,
     )
     return DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, shuffle=split == "train")

@@ -12,6 +12,9 @@ from src.analysis.mediapipe_temporal_features import (
 )
 
 
+from src.data.mediapipe_temporal import temporal_channels
+
+
 class MediaPipeTemporalFeaturesTests(unittest.TestCase):
     def test_deltas_and_rolling_windows_restart_after_gap(self) -> None:
         ear = np.arange(9, dtype=float)
@@ -24,6 +27,20 @@ class MediaPipeTemporalFeaturesTests(unittest.TestCase):
         self.assertTrue(np.isnan(mean[:-1]).all())
         self.assertEqual(mean[-1], 6)
         self.assertAlmostEqual(std[-1], np.sqrt(2))
+
+    def test_causal_window_prefix_gap_and_duration(self) -> None:
+        ear = np.r_[0.3, 0.1, 0.1, np.nan, 0.1, np.full(17, 0.3)]
+        valid = np.isfinite(ear)
+        channels = temporal_channels(ear, valid, 0.2)
+        np.testing.assert_allclose(channels[:5, 1], [0, 0.5, 2 / 3, np.nan, 3 / 4])
+        np.testing.assert_allclose(channels[:6, 2], [0, 0.1, 0.2, np.nan, 0.1, 0])
+        self.assertTrue(np.isnan(channels[:8, 0]).all())
+        self.assertAlmostEqual(channels[8, 0], 0.26)
+        self.assertAlmostEqual(channels[-1, 1], 2 / 19)
+        for stop in (1, 4, 10, 20):
+            np.testing.assert_allclose(
+                temporal_channels(ear[:stop], valid[:stop], 0.2), channels[:stop],
+            )
 
     def test_closures_do_not_count_invalid_frames_or_unknown_onsets(self) -> None:
         ear = np.array([0.3, 0.1, 0.1, np.nan, 0.1, 0.3, 0.1])

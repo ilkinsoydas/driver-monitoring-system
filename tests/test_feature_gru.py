@@ -104,6 +104,24 @@ class FeatureDatasetTests(unittest.TestCase):
                     p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()
                 ))
 
+    def test_temporal_features_use_only_training_fold_calibration(self) -> None:
+        options = {"project_root": self.root,
+                   "temporal_features": ("rolling-ear-mean", "perclos", "closure-duration")}
+        train = FeatureDataset("train", 1, "mediapipe", **options)
+        validation = FeatureDataset("validation", 1, "mediapipe", **options)
+        self.assertEqual(train.ear_threshold, 1.6)
+        self.assertEqual(validation.ear_threshold, train.ear_threshold)
+        np.testing.assert_array_equal(validation.temporal_scaler[0], [2, 0, 0])
+        np.testing.assert_array_equal(validation.temporal_scaler[1], [1, 1, 1])
+        inputs, label = validation[0]
+        self.assertEqual(inputs.shape, (100, 6))
+        torch.testing.assert_close(inputs[:4, 3:], torch.zeros(4, 3))
+        torch.testing.assert_close(inputs[4, 3:], torch.tensor([98., 0., 0.]))
+        torch.testing.assert_close(inputs[-1], torch.zeros(6))
+        model = FeatureGRU(validation.feature_dim, 32, pooling="attention")
+        nn.CrossEntropyLoss()(model(inputs.unsqueeze(0)), torch.tensor([label])).backward()
+        self.assertTrue(all(p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()))
+
     def test_fusion_rejects_missing_exact_id_and_fold_mismatch(self) -> None:
         self.mp_index[1]["fold"] = 0
         self.write("data/mediapipe_features/index.csv", self.mp_index, ",")
