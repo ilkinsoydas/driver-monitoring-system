@@ -70,3 +70,41 @@ def test_projection_training(tmp_path):
     model = CNNTCN('combined_projection', tcn_channels=(32,) * 5)
     model.load_state_dict(checkpoint['model_state_dict'])
     assert all(torch.isfinite(v).all() for v in checkpoint['model_state_dict'].values())
+
+
+
+@pytest.mark.parametrize("projection_dim", [8, 32])
+def test_combined_projection_tcn(projection_dim):
+
+    model = CNNTCN(
+        feature_extractor="combined_projection",
+        tcn_channels=(32,) * 5,
+        dropout=0.2,
+        cnn_projection_dim=projection_dim,
+    )
+
+    inputs = torch.randn(4, 50, 1283)
+    labels = torch.tensor([0, 1, 0, 1])
+
+    assert model.input_dim == projection_dim + 32
+
+    cnn_features = model.cnn_projection(inputs[..., :1280])
+    mp_features = model.mediapipe_projection(inputs[..., 1280:])
+
+    assert cnn_features.shape == (4, 50, projection_dim)
+    assert mp_features.shape == (4, 50, 32)
+
+    logits = model(inputs)
+
+    assert logits.shape == (4, 2)
+    assert torch.isfinite(logits).all()
+
+    loss = nn.CrossEntropyLoss()(logits, labels)
+    loss.backward()
+
+    assert torch.isfinite(loss)
+
+    for parameter in model.parameters():
+        if parameter.requires_grad:
+            assert parameter.grad is not None
+            assert torch.isfinite(parameter.grad).all()

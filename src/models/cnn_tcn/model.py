@@ -10,6 +10,7 @@ class CNNTCN(nn.Module):
         feature_extractor: str = "shared_cnn",
         tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64),
         dropout: float = 0.2,
+        cnn_projection_dim: int = 32,
     ) -> None:
         super().__init__()
         if len(tcn_channels) != 5 or any(c <= 0 for c in tcn_channels):
@@ -34,9 +35,17 @@ class CNNTCN(nn.Module):
             self.input_dim = 1283
         elif feature_extractor == "combined_projection":
             self.cnn = None
-            self.input_dim = 64
-            self.cnn_projection = nn.Sequential(nn.Linear(1280, 32), nn.ReLU())
-            self.mediapipe_projection = nn.Sequential(nn.Linear(3, 32), nn.ReLU())
+            self.input_dim = cnn_projection_dim + 32
+
+            self.cnn_projection = nn.Sequential(
+                nn.Linear(1280, cnn_projection_dim),
+                nn.ReLU(),
+            )
+
+            self.mediapipe_projection = nn.Sequential(
+                nn.Linear(3, 32),
+                nn.ReLU(),
+            )
         else:
             raise ValueError(
                 f"Geçersiz feature extractor: {feature_extractor}"
