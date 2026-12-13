@@ -2,6 +2,7 @@ from torch import Tensor, nn, cat
 from pytorch_tcn import TCN
 
 from src.models.shared_cnn import SharedCNN
+from src.models.efficientnet_b0 import PartialEfficientNetB0
 
 
 class CNNTCN(nn.Module):
@@ -43,8 +44,13 @@ class CNNTCN(nn.Module):
         elif feature_extractor in {
             "combined_projection",
             "combined_temporal_projection",
+            "combined_finetune",
         }:
-            self.cnn = None
+            self.cnn = (
+                PartialEfficientNetB0()
+                if feature_extractor == "combined_finetune"
+                else None
+            )
             self.input_dim = cnn_projection_dim + 32
 
             mp_input_dim = (
@@ -80,18 +86,38 @@ class CNNTCN(nn.Module):
         )
         self.classifier = nn.Linear(tcn_channels[-1], 2)
 
-    def forward(self, inputs: Tensor) -> Tensor:
+    def forward(
+        self,
+        inputs: Tensor | tuple[Tensor, Tensor],
+    ) -> Tensor:
 
-        features = self.cnn(inputs) if self.cnn is not None else inputs
+        if self.feature_extractor == "combined_finetune":
 
-        if self.feature_extractor in {
+            clips, mp_features = inputs
+
+            cnn_features = self.cnn(clips)
+
+            features = cat([
+                self.cnn_projection(cnn_features),
+                self.mediapipe_projection(mp_features),
+            ], dim=-1)
+
+        elif self.feature_extractor in {
             "combined_projection",
             "combined_temporal_projection",
         }:
+
             features = cat([
                 self.cnn_projection(inputs[..., :1280]),
                 self.mediapipe_projection(inputs[..., 1280:]),
             ], dim=-1)
+
+        else:
+            features = (
+                self.cnn(inputs)
+                if self.cnn is not None
+                else inputs
+            )
 
         temporal = self.tcn(features)
 

@@ -9,11 +9,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": "combined_projection_cnn8_mean_pooling_tcn_channels_32_driver_balanced_50_frames_wd_0p001",
-    "feature_extractor": "combined_projection",
+    "experiment_name": "combined_finetune_cnn8_tcn_channels_32_driver_balanced_50_frames",
+    "feature_extractor": "combined_finetune",
     "cnn_projection_dim": 8,
     "cnn_projection_dropout": 0.0,
-    "temporal_pooling": "mean",
+    "temporal_pooling": "last",
     "tcn_channels": 32,
     "frame_stride": 2,
     "driver_balanced_sampling": True,
@@ -21,9 +21,12 @@ EXPERIMENT_CONFIG = {
     "weight_decay": 0.001,
     "exclude_weight_norm_v_from_decay": True,
     "dropout": 0.2,
+    "learning_rate": 0.001,
+    "cnn_learning_rate": 0.0001,
     "batch_size": 16,
-    "max_epochs": 50,
+    "max_epochs": 40,
     "num_workers": 2,
+    "patience": 10,
 }
 
 image = (
@@ -31,6 +34,7 @@ image = (
     .pip_install(
         "torch",
         "pytorch-tcn",
+        "torchvision",
         "numpy",
         "pandas",
         "scikit-learn",
@@ -208,3 +212,145 @@ def train_single_fold(fold: int):
         f"Best epoch: {result['best_epoch']} | "
         f"Macro-F1: {result['best_macro_f1']:.4f}"
     )
+
+@app.function(
+    image=image,
+    gpu="L4",
+    volumes={"/project/data": data_volume},
+    cpu=8,
+    memory=32768,
+    timeout=600,
+)
+def check_finetune():
+
+    import torch
+    from torch import nn
+
+    from src.data.combined_video_dataset import (
+        create_combined_video_dataloader,
+    )
+    from src.models.cnn_tcn.model import CNNTCN
+    from src.models.cnn_tcn.train import (
+        TrainingConfig,
+        create_optimizer,
+        set_seed,
+    )
+
+    set_seed(42)
+
+    device = torch.device("cuda")
+
+    loader = create_combined_video_dataloader(
+        split="train",
+        fold=0,
+        project_root="/project",
+        batch_size=16,
+        frame_stride=2,
+        driver_balanced_sampling=True,
+        num_workers=0,
+    )
+
+    model = CNNTCN(
+        feature_extractor="combined_finetune",
+        tcn_channels=(32,) * 5,
+        cnn_projection_dim=8,
+        temporal_pooling="last",
+    ).to(device)
+
+    config = TrainingConfig(
+        feature_extractor="combined_finetune",
+        learning_rate=0.001,
+        cnn_learning_rate=0.0001,
+        weight_decay=0.001,
+        exclude_weight_norm_v_from_decay=True,
+    )
+
+    optimizer = create_optimizer(model, config)
+    criterion = nn.CrossEntropyLoss()
+
+    model.train()
+
+    (clips, mp_features), labels = next(iter(loader))
+
+    clips = clips.to(device)
+    mp_features = mp_features.to(device)
+    labels = labels.to(device)
+
+    print("Video shape:", clips.shape)
+    print("MediaPipe shape:", mp_features.shape)
+    print("Labels shape:", labels.shape)
+
+    torch.cuda.reset_peak_memory_stats()
+
+    optimizer.zero_grad(set_to_none=True)
+
+    logits = model((clips, mp_features))
+    loss = criterion(logits, labels)
+
+    assert torch.isfinite(loss)
+
+    loss.backward()
+
+    for name, parameter in model.named_parameters():
+
+        if not parameter.requires_grad:
+            assert parameter.grad is None, name
+
+        else:
+            assert parameter.grad is not None, name
+            assert torch.isfinite(parameter.grad).all(), name
+
+    nn.utils.clip_grad_norm_(
+        model.parameters(),
+        max_norm=1.0,
+        error_if_nonfinite=True,
+    )
+
+    optimizer.step()
+
+    torch.cuda.synchronize()
+
+    print("Logits shape:", logits.shape)
+    print("Loss:", loss.item())
+
+    total = sum(p.numel() for p in model.parameters())
+
+    trainable = sum(
+        p.numel()
+        for p in model.parameters()
+        if p.requires_grad
+    )
+
+    print("Total parameters:", total)
+    print("Trainable parameters:", trainable)
+    print("Trainable ratio:", trainable / total)
+
+    print(
+        "Peak allocated GPU memory (GiB):",
+        torch.cuda.max_memory_allocated() / 1024**3,
+    )
+
+    print(
+        "Peak reserved GPU memory (GiB):",
+        torch.cuda.max_memory_reserved() / 1024**3,
+    )
+
+    print("Fine-tuning test passed.")
+    
+@app.local_entrypoint()
+def benchmark_finetune():
+
+    config = EXPERIMENT_CONFIG.copy()
+
+    config["max_epochs"] = 1
+    config["experiment_name"] = "benchmark_finetune"
+
+    start = perf_counter()
+
+    result = train_on_modal.remote(0, config)
+
+    elapsed = perf_counter() - start
+
+    print(f"Total time: {elapsed:.2f} seconds")
+    print(f"Total time: {elapsed / 60:.2f} minutes")
+    print(f"Validation Macro-F1: {result['best_macro_f1']:.4f}")

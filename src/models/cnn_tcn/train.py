@@ -22,6 +22,7 @@ from datetime import datetime
 from src.data.feature_dataset import create_feature_dataloader
 from src.data.mediapipe_dataset import create_mediapipe_dataloader
 from src.data.combined_feature_dataset import create_combined_feature_dataloader
+from src.data.combined_video_dataset import create_combined_video_dataloader
 
 @dataclass(frozen=True)
 class TrainingConfig:
@@ -46,22 +47,64 @@ class TrainingConfig:
     cnn_projection_dim: int = 32
     cnn_projection_dropout: float = 0.0
     temporal_pooling: str = "last"
+    cnn_learning_rate: float = 0.0001
     
-def create_optimizer(model: nn.Module, config: TrainingConfig) -> torch.optim.Adam:
-    parameters = model.parameters()
-    if config.exclude_weight_norm_v_from_decay:
-        direction, other = [], []
-        for name, parameter in model.named_parameters():
-            if name.endswith("parametrizations.weight.original1"):
-                direction.append(parameter)
-            else:
-                other.append(parameter)
-        parameters = [
-            {"params": direction, "weight_decay": 0.0},
-            {"params": other, "weight_decay": config.weight_decay},
-        ]
+def create_optimizer(
+    model: nn.Module,
+    config: TrainingConfig,
+) -> torch.optim.Adam:
+
+    cnn_parameters = []
+    direction_parameters = []
+    other_parameters = []
+
+    for name, parameter in model.named_parameters():
+
+        if not parameter.requires_grad:
+            continue
+
+        if (
+            config.feature_extractor == "combined_finetune"
+            and name.startswith("cnn.")
+        ):
+            cnn_parameters.append(parameter)
+
+        elif (
+            config.exclude_weight_norm_v_from_decay
+            and name.endswith("parametrizations.weight.original1")
+        ):
+            direction_parameters.append(parameter)
+
+        else:
+            other_parameters.append(parameter)
+
+    groups = []
+
+    if cnn_parameters:
+        groups.append({
+            "params": cnn_parameters,
+            "lr": config.cnn_learning_rate,
+            "weight_decay": config.weight_decay,
+        })
+
+    if direction_parameters:
+        groups.append({
+            "params": direction_parameters,
+            "lr": config.learning_rate,
+            "weight_decay": 0.0,
+        })
+
+    if other_parameters:
+        groups.append({
+            "params": other_parameters,
+            "lr": config.learning_rate,
+            "weight_decay": config.weight_decay,
+        })
+
     return torch.optim.Adam(
-        parameters, lr=config.learning_rate, weight_decay=config.weight_decay
+        groups,
+        lr=config.learning_rate,
+        weight_decay=config.weight_decay,
     )
 
 
@@ -113,6 +156,16 @@ def calculate_metrics(targets, predictions) -> dict:
         "tp": int(tp),
     }
     
+def move_inputs_to_device(inputs, device):
+
+    if isinstance(inputs, (tuple, list)):
+        return tuple(
+            tensor.to(device)
+            for tensor in inputs
+        )
+
+    return inputs.to(device)
+    
 def train_one_epoch(
     model: nn.Module,
     loader: torch.utils.data.DataLoader,
@@ -128,7 +181,7 @@ def train_one_epoch(
     targets, predictions = [], []
 
     for batch, (clips, labels) in enumerate(loader, start=1):
-        clips = clips.to(device)
+        clips = move_inputs_to_device(clips, device)
         labels = labels.to(device)
 
         optimizer.zero_grad(set_to_none=True)
@@ -249,7 +302,7 @@ def validate_one_epoch(
     targets, predictions = [], []
 
     for batch, (clips, labels) in enumerate(loader, start=1):
-        clips = clips.to(device)
+        clips = move_inputs_to_device(clips, device)
         labels = labels.to(device)
 
         context = f"fold={fold}, epoch={epoch}, batch={batch}, phase={'train' if model.training else 'validation'}"
@@ -288,21 +341,28 @@ def train_fold(
 
     elif config.feature_extractor == "efficientnet_b0":
         create_loader = create_feature_dataloader
+
     elif config.feature_extractor in {
-        "mediapipe", "mediapipe_temporal"
+        "mediapipe",
+        "mediapipe_temporal",
     }:
         create_loader = create_mediapipe_dataloader
+
     elif config.feature_extractor in {
         "combined",
         "combined_projection",
         "combined_temporal_projection",
     }:
         create_loader = create_combined_feature_dataloader
+
+    elif config.feature_extractor == "combined_finetune":
+        create_loader = create_combined_video_dataloader
+
     else:
         raise ValueError(
             f"Geçersiz feature extractor: {config.feature_extractor}"
         )
-        
+
     loader_kwargs = {
         "fold": fold,
         "batch_size": config.batch_size,
@@ -317,6 +377,7 @@ def train_fold(
         "combined",
         "combined_projection",
         "combined_temporal_projection",
+        "combined_finetune",
     }:
         loader_kwargs["frame_stride"] = config.frame_stride
         loader_kwargs["driver_balanced_sampling"] = (
