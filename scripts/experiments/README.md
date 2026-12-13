@@ -1,0 +1,100 @@
+# Deneyleri yeniden üretme
+
+Komutları repo kökünde, `requirements.txt` bağımlılıklarının kurulu olduğu Python ortamıyla çalıştırın. Arşiv eğitim config’leri PyTorch 2.15.0 kaydediyor. Tarihsel MPS koşuları için Apple Silicon ve MPS erişimi gerekiyor. İşlenmiş development videoları, feature cache’leri, checkpoint’ler ve `outputs/` yerel olarak sağlanır. [Çıktı dizinleri ve eski yollar](../../docs/experiment_outputs.md) · [Deney protokolleri ve metrikler](../../docs/feature_gru_experiments.md)
+
+## Eğitim komutları
+
+[Koşu kataloğu](training_runs.json), 39 ayrı çalıştırma dizinindeki 108 fold config’inden oluşturuldu. Her dizinde tamamlanan fold’lar ve aynı koşuya ait config’lerin ortak ayarları kontrol edildi. Shell geçmişinde de CNNGRU baseline, Attention ve CNN V2 komutları bulunuyordu. Katalog CLI parametrelerini yeniden kurar. Tarihsel shell sözdizimi, geçici venv yolları ve kayıt altına alınmamış çevre değişkenleri komutlara taşınmadı. Erken koşularda config’te bulunmayan pooling, CNN, augmentation, dropout ve AdamW weight decay alanları sırasıyla `last`, `original`, kapalı, `0.0` ve `0.01` olarak dolduruldu.
+
+```sh
+# Yalnızca deney adlarını listele
+python -m scripts.experiments.replay_training
+
+# Komutları yazdır, eğitim başlatma
+python -m scripts.experiments.replay_training featuregru-temporal
+
+# Tek bir koşuyu yeniden çalıştırmak istediğinizde
+python -m scripts.experiments.replay_training hidden_32/ --execute
+```
+
+`--execute` yalnızca tek dizin eşleştiğinde çalışır ve doğrudan `src.training.train` modülünü çağırır. Yeni koşular varsayılan olarak `outputs/<kategori>/replays/` altında benzersiz dizin alır. `--output-root` bu yapının üst dizinini ayarlar. Katalog mevcut eğitim hattında aynı ayarları kullanır. Tarihsel kod revizyonunu ve sayısal olarak aynı MPS sonucunu her koşu için garanti etmez.
+
+| Deney | Komutları listelemek için seçici |
+| --- | --- |
+| CNNGRU Last, Mean, Attention, augmentation, CNN V2 ve smoke | `cnn-gru-experiments/` |
+| MediaPipe smoke | `featuregru-attention-mediapipe-smoke` |
+| MediaPipe, EfficientNet, Fusion Fold 0 | `featuregru-fold0-comparison` |
+| Aynı üç mod için Fold 1–3 | `featuregru-4fold-comparison` |
+| MediaPipe pooling | `featuregru-mediapipe-pooling` |
+| Hidden size 16, 32, 64 | `featuregru-mediapipe-hidden` |
+| Dropout 0,1 / 0,2 / 0,3 | `featuregru-mediapipe-dropout` |
+| Weight decay 0 / 0,0001 / 0,001 / 0,1 | `featuregru-mediapipe-weight-decay` |
+| EAR/MAR/mask ablation | `featuregru-mediapipe-ablation` |
+| Beş nedensel zamansal kanal kombinasyonu | `featuregru-temporal` |
+
+Hidden size 128 ve Attention pooling referansları ilk MediaPipe dört-fold modelinin arşivini kullanır. Dropout 0, weight decay 0,01, üç kanallı ablation ve nedensel zaman serisi referansları hidden size 32 arşivini kullanır. Bunların ayrı bir eğitim kaydı yoktur. Rapor eşlemeleri bu referansları doğrudan yeniden kullanır.
+
+## Mevcut FeatureGRU checkpoint’lerinden raporlama
+
+İki geçici ablation raporu tek araca birleştirildi. Araç [rapor eşlemelerindeki](report_cases.json) checkpoint’leri CPU’da sadece validation için çalıştırır, model fit etmez. Klip kapsamasını ve kayıtlı confusion matrix’i doğrular. Klip tahminleri, pooled metrikler, fold ortalamaları ve örneklem standart sapmaları, best/last farkları, ROC, confusion matrix, karşılaştırma ve öğrenme grafikleri yeni bir çıktı dizinine yazılır. Fold 0 raporunda tek fold olduğu için standart sapma boş bırakılır. Cihaz farkı skorların son basamaklarını etkileyebilir.
+
+```sh
+python -m scripts.experiments.report_featuregru fold0-feature-modes
+python -m scripts.experiments.report_featuregru feature-modes
+python -m scripts.experiments.report_featuregru pooling
+python -m scripts.experiments.report_featuregru hidden-size
+python -m scripts.experiments.report_featuregru dropout
+python -m scripts.experiments.report_featuregru weight-decay
+python -m scripts.experiments.report_featuregru feature-ablation
+python -m scripts.experiments.report_featuregru temporal-features
+```
+
+`feature-modes`, üç modelin dört-fold OOF karşılaştırmasını ve overfitting eğrilerini üretir. Kayıtlı Fold 0 ve Fold 1–3 dizinlerini birleştirir. Yeni bir koşunun checkpoint’lerini kullanmak için `--case 'mediapipe=outputs/yeni_fold0,outputs/yeni_fold1_3'` gibi bir parametreyle ilgili eşlemeyi değiştirin. Klasörlerin birlikte ilgili case’in fold’larını birer kez içermesi gerekir. `--output-root` raporun üst dizinini değiştirebilir.
+
+`python -m scripts.experiments.landmark_control`, her fold için training üzerinde StandardScaler ve tek değişkenli Logistic Regression fit eden landmark eksiklik kontrolünü yeniden kurar. Bu komut yeni probe fit eder. Eski script ve sklearn ortamı bulunamadığı için varsayılan `LogisticRegression(random_state=42)` kullanıldı. Arşivdeki sonuçlarla yeniden fit karşılaştırması yapılmadı.
+
+## Git’te zaten kayıtlı analizler
+
+Aşağıdaki CNNGRU checkpoint yolları raporların metadata’sından taşınmış konumlara çevrildi. Kaydedilmemiş batch ve worker seçeneklerinde bugünkü modül varsayılanları geçerlidir.
+
+```sh
+cnn=outputs/cnn-gru-experiments
+last="$cnn/cnngru-cv-20261211-195649-6fts81r8/fold_0/best.pt"
+last1="$cnn/cnngru-cv-20261212-152251-nnwm7yw3/fold_1/best.pt"
+mean="$cnn/cnngru-mean-cv-20261212-161741-t8rsevgf/fold_0/best.pt"
+attention="$cnn/cnngru-attention-cv-20261212-171651-7t3ipbzt/fold_0/best.pt"
+
+# Grad-CAM ve feature map
+python -m src.analysis.cnn_gru_features --fold-0 "$last" --fold-1 "$last1"
+# Zamansal gradyan
+python -m src.analysis.cnn_gru_features --fold-0 "$last" --fold-1 "$last1" --temporal-only
+python -m src.analysis.cnn_gru_features --fold-0 "$last" --compare-mean "$mean" --temporal-only
+python -m src.analysis.cnn_gru_features --fold-0 "$last" --compare-mean "$mean" \
+  --compare-attention "$attention" --temporal-only
+# PCA, t-SNE ve linear probe, probe yeniden fit edilir
+python -m src.analysis.feature_separability --last "$last" --mean "$mean" \
+  --attention "$attention" --device mps --seed 42
+# Dört fold Attention OOF
+python -m src.analysis.attention_cv_report --device mps --checkpoints "$attention" \
+  "$cnn/cnngru-attention-cv-20261212-204649-f865bpdj/fold_1/best.pt" \
+  "$cnn/cnngru-attention-cv-20261212-210518-4jxo3nq8/fold_2/best.pt" \
+  "$cnn/cnngru-attention-cv-20261212-211622-npydg4_r/fold_3/best.pt"
+
+# 1.639 klip üzerinde zamansal EAR/MAR özellik araştırması, GRU eğitimi yok
+python -m src.analysis.mediapipe_temporal_features
+```
+
+## Özgün kodu kurtarılamayan koşular
+
+| Deney | Korunabilen kanıt | Eksik parça |
+| --- | --- | --- |
+| İlk CNNGRU kısa pilotu | Takip eden eğitim ve smoke config’leri | İlk ölçüm kodu ve tam komutu |
+| CNNGRU DataLoader grid’i | `outputs/benchmarks/cnngru-loader-benchmark-*/grid.csv` ve `table.txt` | Aşama zamanlayıcıları, worker süreç ölçüm kodu |
+| Augmentation görselleri ve kısa açık/kapalı benchmark | `outputs/benchmarks/cnngru-augmentation-pilot-*/` altındaki PNG, CSV ve JSON | Örnek seçimi, görsel ve benchmark çalıştırıcısı. Dönüşümün kendisi `src.training.augmentation` içinde |
+| Original / CNN V2 zamanlama ve MAC karşılaştırması | `outputs/benchmarks/cnngru-cnn-v2-benchmark-*/benchmark.csv`, Git’te iki model varyantı | Özgün profiler ve zamanlama komutu |
+| FeatureGRU MediaPipe pilotu ve 60 koşullu hız grid’i | `outputs/benchmarks/featuregru-mediapipe-benchmark-*/benchmark.csv`, `featuregru-speed-grid-*/grid.csv`, `failures.json` ve belgelenen ölçüm protokolü | RAM paketleme, ısınma ve bellek örnekleme scriptleri |
+| EfficientNet sekiz klip cache doğrulaması | Üç `feature-cache-validation-*/reextraction.csv` dosyası, sekiz kimlik, SHA-256 ve ortam notları. Çıkarıcı `git show 6390e19:src/features/extract_features.py` ile okunabilir. Ağırlık kodu aynı revizyonda `src/models/efficientnet_b0.py` altında | Yeniden çıkarma ve karşılaştırma wrapper’ının kesin komutu. Cache üretiminin kaynak kodla birebir eşleştiği doğrulanamadı |
+| İlk EAR/MAR dağılım analizi | `outputs/feature-validation/mediapipe-ear-mar-*/` altındaki klip/sürücü CSV’leri, JSON ve grafikler | İlk plot ve pencere seçimi scripti. Sonraki zamansal analiz modülü ayrıca Git’te |
+| İlk FeatureGRU karşılaştırma, overfitting, pooling, hidden size, dropout ve weight decay raporları | Eğitim config, checkpoint, epoch logu, OOF CSV ve grafikler | Orijinal geçici rapor scriptleri. Yukarıdaki ortak rapor aynı kaynaklardan metrikleri yeniden üretir. Eski grafik biçimleri ve Markdown üreticileri korunmadı |
+
+CSV ve raporlar sonuç kanıtıdır. Benzersiz bir kaynak kod revizyonu, tam paket kilidi ve ölçüm wrapper’ı olmadan benchmark sürelerinin aynısı denetlenemez. Çıktı migrasyon scripti bir kerelik dosya taşıma aracıdır. Taşıma eşlemesi deney çıktıları belgesinde korunuyor.

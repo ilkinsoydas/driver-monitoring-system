@@ -1,5 +1,7 @@
 # Deney çıktıları
 
+[Kalıcı deney çalıştırıcıları ve rapor komutları](../scripts/experiments/README.md)
+
 Deney çıktıları yerel `outputs/` dizininde tutulur. Kategoriler aşağıdaki alt dizinleri kullanır.
 
 | Alt dizin | İçerik |

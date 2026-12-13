@@ -1,5 +1,7 @@
 # FeatureGRU deneyleri
 
+[Deney komutları, checkpoint raporları ve kurtarılamayan geçici araçlar](../scripts/experiments/README.md)
+
 Bu belge, SUST-DDD geliştirme kümesinde dondurulmuş özelliklerle yapılan doğrulama, performans ve dört fold eğitim deneylerini kaydeder. Bağımsız test kümesi değerlendirilmedi. Yerel veri, cache, checkpoint ve çıktı dosyaları Git dışında tutulur. Çıktı bağlantıları, deneylerin bulunduğu çalışma alanından açılır.
 
 ## Cache doğrulaması
