@@ -428,10 +428,96 @@ Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation 
 
 [Fold metrikleri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_metrics.csv) · [Ortalamalar ve standart sapmalar](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_accuracy.svg) · [Pooled ROC](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_pooled_roc.svg)
 
+## MediaPipe özellik ablasyonu
+
+Üç yeni özellik kombinasyonu dört sürücü fold’unda MPS üzerinde eğitildi. Üç kanallı hidden size 32 referansının checkpoint’leri, eğitim kayıtları ve OOF tahminleri yeniden kullanıldı. Attention size 64, dropout 0, AdamW, weight decay 0,01, learning rate 0,001, batch size 16, en fazla 50 epoch, patience 10, seed 42 ve 0 worker tüm koşullarda sabitti. Checkpoint minimum validation loss ile seçildi.
+
+`--mediapipe-features` için varsayılan `ear-mar-landmark-ok`. Ablasyon seçenekleri `ear-mar`, `ear-landmark-ok` ve `ear`. Seçim yeni config ve checkpoint’lerde kaydedilir. Eski üç kanallı checkpoint’ler varsayılan girişle yüklenebilir. Standardizasyon yalnızca ilgili fold’un training kliplerindeki geçerli karelerden öğrenildi. Geçersiz kareleri dizide tutup seçilen ölçümleri standardize uzayda sıfırla doldurduk. Bu değer training ortalamasına karşılık gelir. Maske kullanıldığında geçersiz karelerde 0, geçerli karelerde 1 olur. Maske çıkarıldığında sıfırların zamansal örüntüsü ölçüm başarısızlığı hakkında dolaylı sinyal taşıyabilir.
+
+### Fold sonuçları
+
+| Özellikler | Fold | Parametre | En iyi / son epoch | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Validation loss | Eğitim süresi (sn) |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| EAR + MAR + landmark_ok | 0 | 5794 | 28 / 38 | 0,6547 | 0,6513 | 0,6546 | 0,6548 | 0,6530 | 0,6547 | 0,6751 | 0,6628 | 95,94 |
+| EAR + MAR + landmark_ok | 1 | 5794 | 12 / 22 | 0,6794 | 0,6636 | 0,6486 | 0,7068 | 0,6560 | 0,6777 | 0,7069 | 0,6511 | 51,96 |
+| EAR + MAR + landmark_ok | 2 | 5794 | 12 / 22 | 0,7570 | 0,7829 | 0,6879 | 0,8216 | 0,7323 | 0,7547 | 0,8043 | 0,5488 | 57,95 |
+| EAR + MAR + landmark_ok | 3 | 5794 | 13 / 23 | 0,6945 | 0,7153 | 0,5241 | 0,8319 | 0,6049 | 0,6780 | 0,6950 | 0,6280 | 58,12 |
+| EAR + MAR | 0 | 5698 | 22 / 32 | 0,6394 | 0,6606 | 0,5619 | 0,7157 | 0,6072 | 0,6388 | 0,6885 | 0,6609 | 83,96 |
+| EAR + MAR | 1 | 5698 | 10 / 20 | 0,6454 | 0,6087 | 0,6937 | 0,6024 | 0,6484 | 0,6481 | 0,7066 | 0,6341 | 45,65 |
+| EAR + MAR | 2 | 5698 | 4 / 14 | 0,7291 | 0,8016 | 0,5838 | 0,8649 | 0,6756 | 0,7243 | 0,8071 | 0,5581 | 37,34 |
+| EAR + MAR | 3 | 5698 | 9 / 19 | 0,6635 | 0,6949 | 0,4385 | 0,8448 | 0,5377 | 0,6417 | 0,6895 | 0,6298 | 49,24 |
+| EAR + landmark_ok | 0 | 5698 | 1 / 11 | 0,4987 | 0,4962 | 0,6753 | 0,3249 | 0,5721 | 0,5001 | 0,5003 | 0,7165 | 28,68 |
+| EAR + landmark_ok | 1 | 5698 | 14 / 24 | 0,6476 | 0,6085 | 0,7072 | 0,5944 | 0,6542 | 0,6508 | 0,6925 | 0,6467 | 58,81 |
+| EAR + landmark_ok | 2 | 5698 | 14 / 24 | 0,7682 | 0,8689 | 0,6127 | 0,9135 | 0,7186 | 0,7631 | 0,8217 | 0,5683 | 65,34 |
+| EAR + landmark_ok | 3 | 5698 | 3 / 13 | 0,6062 | 0,5821 | 0,4171 | 0,7586 | 0,4860 | 0,5879 | 0,6172 | 0,6684 | 32,64 |
+| EAR | 0 | 5602 | 1 / 11 | 0,5166 | 0,5094 | 0,6959 | 0,3401 | 0,5882 | 0,5180 | 0,5120 | 0,7214 | 28,20 |
+| EAR | 1 | 5602 | 19 / 29 | 0,6497 | 0,6109 | 0,7072 | 0,5984 | 0,6555 | 0,6528 | 0,6997 | 0,6333 | 69,54 |
+| EAR | 2 | 5602 | 14 / 24 | 0,7318 | 0,7655 | 0,6416 | 0,8162 | 0,6981 | 0,7289 | 0,8125 | 0,5643 | 62,51 |
+| EAR | 3 | 5602 | 2 / 12 | 0,6181 | 0,5808 | 0,5187 | 0,6983 | 0,5480 | 0,6085 | 0,6256 | 0,6699 | 29,45 |
+
+### Fold ortalamaları ve örneklem standart sapmaları
+
+| Metrik | EAR + MAR + landmark_ok | EAR + MAR | EAR + landmark_ok | EAR |
+| --- | --- | --- | --- | --- |
+| Accuracy | 0,6964 ± 0,0436 | 0,6693 ± 0,0411 | 0,6302 ± 0,1113 | 0,6291 ± 0,0890 |
+| Precision | 0,7033 ± 0,0599 | 0,6915 ± 0,0815 | 0,6389 ± 0,1606 | 0,6167 ± 0,1080 |
+| Recall | 0,6288 ± 0,0719 | 0,5695 ± 0,1046 | 0,6031 ± 0,1300 | 0,6409 ± 0,0863 |
+| Specificity | 0,7538 ± 0,0870 | 0,7570 ± 0,1224 | 0,6478 ± 0,2517 | 0,6132 ± 0,2027 |
+| F1 | 0,6616 ± 0,0526 | 0,6172 ± 0,0600 | 0,6077 ± 0,1009 | 0,6225 ± 0,0672 |
+| Balanced accuracy | 0,6913 ± 0,0437 | 0,6632 ± 0,0409 | 0,6255 ± 0,1106 | 0,6271 ± 0,0881 |
+| ROC-AUC | 0,7203 ± 0,0575 | 0,7229 ± 0,0567 | 0,6579 ± 0,1348 | 0,6625 ± 0,1264 |
+| Validation loss | 0,6227 ± 0,0513 | 0,6207 ± 0,0440 | 0,6500 ± 0,0618 | 0,6472 ± 0,0661 |
+| Eğitim süresi (sn) | 65,99 ± 20,17 | 54,04 ± 20,56 | 46,37 ± 18,40 | 47,43 ± 21,68 |
+
+### Birleşik OOF sonuçları
+
+Her koşul aynı 1.639 validation klibini bir kez puanladı. Confusion matrix satırları gerçek sınıfı, sütunları tahmini gösterir. Sınıf sırası normal, yorgun. Pozitif sınıf yorgunluktur.
+
+| Özellikler | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| EAR + MAR + landmark_ok | 0,6943 | 0,6961 | 0,6289 | 0,7532 | 0,6608 | 0,6910 | 0,7193 | `[[650, 213], [288, 488]]` |
+| EAR + MAR | 0,6669 | 0,6737 | 0,5747 | 0,7497 | 0,6203 | 0,6622 | 0,7174 | `[[647, 216], [330, 446]]` |
+| EAR + landmark_ok | 0,6278 | 0,6067 | 0,6082 | 0,6454 | 0,6075 | 0,6268 | 0,6688 | `[[557, 306], [304, 472]]` |
+| EAR | 0,6278 | 0,5995 | 0,6443 | 0,6130 | 0,6211 | 0,6287 | 0,6742 | `[[529, 334], [276, 500]]` |
+
+### Overfitting
+
+Accuracy farkı train accuracy eksi validation accuracy. Loss farkı validation loss eksi train loss. Validation loss artışı son epoch ile minimum validation loss arasındaki farktır.
+
+| Özellikler | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | Validation loss artışı |
+| --- | --- | --- | --- |
+| EAR + MAR + landmark_ok | -0,09 → 3,19 | 0,0379 → 0,0786 | 0,0256 |
+| EAR + MAR | 0,83 → 3,11 | 0,0122 → 0,0645 | 0,0302 |
+| EAR + landmark_ok | 1,07 → 3,62 | 0,0069 → 0,0477 | 0,0145 |
+| EAR | 1,53 → 4,60 | 0,0077 → 0,0429 | 0,0137 |
+
+| Özellikler | Fold | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | Validation loss artışı |
+| --- | --- | --- | --- | --- |
+| EAR + MAR + landmark_ok | 0 | 6,16 → 8,18 | 0,1018 → 0,1494 | 0,0364 |
+| EAR + MAR + landmark_ok | 1 | 1,84 → 7,92 | 0,0649 → 0,1018 | 0,0267 |
+| EAR + MAR + landmark_ok | 2 | -8,17 → -6,85 | -0,0548 → -0,0097 | 0,0284 |
+| EAR + MAR + landmark_ok | 3 | -0,19 → 3,49 | 0,0398 → 0,0729 | 0,0108 |
+| EAR + MAR | 0 | 6,89 → 11,31 | 0,0826 → 0,1212 | 0,0256 |
+| EAR + MAR | 1 | 4,55 → 6,90 | 0,0305 → 0,1101 | 0,0605 |
+| EAR + MAR | 2 | -10,53 → -9,43 | -0,0916 → -0,0391 | 0,0175 |
+| EAR + MAR | 3 | 2,42 → 3,67 | 0,0274 → 0,0656 | 0,0172 |
+| EAR + landmark_ok | 0 | 13,19 → 17,05 | 0,0524 → 0,1189 | 0,0179 |
+| EAR + landmark_ok | 1 | 1,85 → 4,42 | 0,0237 → 0,0472 | 0,0091 |
+| EAR + landmark_ok | 2 | -13,27 → -8,15 | -0,0736 → -0,0309 | 0,0193 |
+| EAR + landmark_ok | 3 | 2,49 → 1,17 | 0,0250 → 0,0558 | 0,0117 |
+| EAR | 0 | 12,28 → 16,32 | 0,0643 → 0,1197 | 0,0141 |
+| EAR | 1 | 2,24 → 4,33 | 0,0213 → 0,0443 | 0,0147 |
+| EAR | 2 | -9,95 → -5,77 | -0,0800 → -0,0470 | 0,0166 |
+| EAR | 3 | 1,55 → 3,50 | 0,0251 → 0,0548 | 0,0094 |
+
+Üç kanallı referans en yüksek pooled ROC-AUC ve balanced accuracy değerlerini verdi. Maskeyi kaldırınca ROC-AUC 0,7193’ten 0,7174’e indi ve 42 ek yanlış negatif oluştu. MAR çıkarıldığında pooled ROC-AUC her iki maske koşulunda da yaklaşık 0,05 düştü. Yalnız EAR en yüksek recall’a ulaştı, ancak 334 yanlış pozitifle referansın 213 yanlış pozitifinin üzerine çıktı. Daha düşük validation loss artışı bazı ablasyonlarda daha düşük genelleme performansıyla birlikte görüldü. Giriş genişliği değiştikçe GRU parametre sayısı da değişti. Sonuçlar tek seed ve geliştirme fold’larıyla sınırlıdır.
+
+[Fold metrikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/fold_metrics.csv) · [Ortalama ve standart sapmalar](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/pooled_metrics.csv) · [Confusion matrix](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_pooled_confusion.svg) · [ROC eğrileri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_pooled_roc.svg) · [Loss grafikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_overfitting_loss.svg) · [Accuracy grafikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_overfitting_accuracy.svg)
+
 ## Deneysel sınırlılıklar
 
 - Checkpoint her fold’un kendi validation loss’uyla seçildi. Sonuçlar geliştirme protokolüne ait. Bağımsız test performansı ölçülmedi.
 - EfficientNet cache’inin sayısal yeniden üretim farkı açıklanamadı. Fusion’ın tam kimlik eşleşmesi, kaynağı doğrulanmış kare bazlı bir EfficientNet manifestinin yerini tutmaz.
-- MediaPipe geçersizlik oranı sınıfa göre farklıydı. Tam modelin maskeye bağımlılığını ölçen bir ablation yapılmadı.
+- MediaPipe geçersizlik oranı sınıfa göre farklıydı. Ablasyon açık maske kanalının katkısını ölçtü. Sıfır dolgunun dolaylı sinyali ayrıştırılmadı.
 - Pooled ROC-AUC farklı fold checkpoint’lerinden gelen skorları birlikte sıralar. Fold ortalaması her fold’a eşit ağırlık verir.
 - Benchmark’lar kısa ve ısınmış batch ölçümleridir. RAM ön yükleme, worker açılışı ve cache çıkarımı tahmini epoch sürelerine dahil edilmedi. Model metrikleri tek seed’e aittir.
