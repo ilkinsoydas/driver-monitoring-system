@@ -4,7 +4,7 @@ Komutları repo kökünde, `requirements.txt` bağımlılıklarının kurulu old
 
 ## Eğitim komutları
 
-[Koşu kataloğu](training_runs.json), 39 ayrı çalıştırma dizinindeki 108 fold config’inden oluşturuldu. Her dizinde tamamlanan fold’lar ve aynı koşuya ait config’lerin ortak ayarları kontrol edildi. Shell geçmişinde de CNNGRU baseline, Attention ve CNN V2 komutları bulunuyordu. Katalog CLI parametrelerini yeniden kurar. Tarihsel shell sözdizimi, geçici venv yolları ve kayıt altına alınmamış çevre değişkenleri komutlara taşınmadı. Erken koşularda config’te bulunmayan pooling, CNN, augmentation, dropout ve AdamW weight decay alanları sırasıyla `last`, `original`, kapalı, `0.0` ve `0.01` olarak dolduruldu.
+[Koşu kataloğu](training_runs.json), 43 ayrı çalıştırma dizinindeki 116 fold config’inden oluşturuldu. Her dizinde tamamlanan fold’lar ve aynı koşuya ait config’lerin ortak ayarları kontrol edildi. Shell geçmişinde de CNNGRU baseline, Attention ve CNN V2 komutları bulunuyordu. Katalog CLI parametrelerini yeniden kurar. Tarihsel shell sözdizimi, geçici venv yolları ve kayıt altına alınmamış çevre değişkenleri komutlara taşınmadı. Erken koşularda config’te bulunmayan pooling, CNN, augmentation, dropout ve AdamW weight decay alanları sırasıyla `last`, `original`, kapalı, `0.0` ve `0.01` olarak dolduruldu.
 
 ```sh
 # Yalnızca deney adlarını listele
@@ -33,6 +33,40 @@ python -m scripts.experiments.replay_training hidden_32/ --execute
 | Beş nedensel zamansal kanal kombinasyonu | `featuregru-temporal` |
 
 Hidden size 128 ve Attention pooling referansları ilk MediaPipe dört-fold modelinin arşivini kullanır. Dropout 0, weight decay 0,01, üç kanallı ablation ve nedensel zaman serisi referansları hidden size 32 arşivini kullanır. Bunların ayrı bir eğitim kaydı yoktur. Rapor eşlemeleri bu referansları doğrudan yeniden kullanır.
+
+## Relative EAR pilotu
+
+```sh
+python -m scripts.experiments.relative_ear_pilot
+```
+
+Bu komut MPS üzerinde yalnızca Fold 0 ve 1’i eğitir. Hidden size 32 referans ayarlarını katalogdan alır ve referans checkpoint’leriyle karşılaştırır. Çıktılar `outputs/feature-ablation/featuregru-relative-ear-*/` altında oluşur. `--reference` ve `--output-root` yerel yolları değiştirebilir.
+
+Ham EAR’ı koruyan dört kanallı pilot için daha önceki replacement koşusunun dizinini verin.
+
+```sh
+python -m scripts.experiments.relative_ear_pilot --append \
+  --replacement outputs/feature-ablation/featuregru-relative-ear-ecyxb4s1/featuregru-attention-mediapipe-relative-ear-cv-20261213-184625-meca70nk
+```
+
+Pilotları Fold 2 ve 3 ile tamamlamak için aşağıdaki komutları çalıştırın. İlk komutun ürettiği eğitim alt dizinini ikinci komuta verin. Fold 0 ve 1 checkpoint’leri arşivde kalır.
+
+```sh
+python -m scripts.experiments.relative_ear_pilot --remaining-folds
+python -m scripts.experiments.relative_ear_pilot --remaining-folds --append \
+  --replacement "$replacement_run"
+python -m scripts.experiments.report_featuregru relative-ear
+```
+
+Dört fold raporu kayıtlı [koşu eşlemelerini](report_cases.json) kullanır. Yeni koşu dizinleriyle raporlamak için `--case 'relative-ear=<Fold 0–1 koşusu>,<Fold 2–3 koşusu>'` ve gerekirse `--case 'raw-and-relative-ear=<Fold 0–1 koşusu>,<Fold 2–3 koşusu>'` verin.
+
+### Relative EAR eşik analizi
+
+```sh
+python -m scripts.experiments.relative_ear_thresholds
+```
+
+Araç yalnızca kayıtlı Fold 0–1 validation olasılıklarını okur. Fold 0, Fold 1 ve birleşik 862 klip için 0,20–0,80 aralığını 0,05 adımlarla tarar. Eşit recall tablosunda %60, %70 ve %80 hedeflerinin en azına ulaşan ilk ortak TP sayısı kullanılır. Her modelde bu TP sayısını veren en yüksek eşik seçilir. Eşikler validation sonuçlarını betimler. ROC ve precision–recall grafikleri ile CSV’ler `outputs/feature-ablation/relative-ear-thresholds-*/` altında kaydedilir.
 
 ## Mevcut FeatureGRU checkpoint’lerinden raporlama
 

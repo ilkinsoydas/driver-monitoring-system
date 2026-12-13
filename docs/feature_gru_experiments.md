@@ -675,3 +675,75 @@ Accuracy farkı train accuracy eksi validation accuracy. Loss farkı validation 
 Yeni kanal başına GRU giriş ağırlıklarına 96 parametre eklendi. Sonuçlar tek seed ve geliştirme fold’larına aittir. Eşik altı EAR, göz kapağı kapanma ölçümünün yaklaşık göstergesidir.
 
 [Fold metrikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/fold_metrics.csv) · [Ortalama ve standart sapmalar](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/fold_mean_std.csv) · [OOF metrikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/pooled_metrics.csv) · [Confusion matrix](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_pooled_confusion.svg) · [ROC eğrileri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_pooled_roc.svg) · [Loss grafikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_overfitting_loss.svg) · [Accuracy grafikleri](../outputs/feature-ablation/featuregru-temporal-MqanoFlC/temporal_overfitting_accuracy.svg)
+
+## Relative EAR pilotu
+
+Fold 0 ve 1’de EAR kanalı, klibin geçerli EAR değerlerinden hesaplanan 90. yüzdeliğe bölündü. P90, `1e-8` veya daha küçükse payda 1 alındı. Geçerli karesi olmayan klipte yüzdelik hesaplanmaz. MAR ve `landmark_ok` korundu. Dönüşümden sonra ölçüm kanallarının ortalama ve standart sapmaları yalnızca ilgili fold’un training kliplerindeki geçerli karelerden öğrenildi. Geçersiz kareler standartlaştırılmış uzayda `[0, 0, 0]` olarak kaldı. P90 bütün klibi kullandığı için bu normalizasyon klip tamamlandıktan sonraki sınıflandırma için uygundur ve erken zaman adımlarında gelecek kareleri de hesaba katar.
+
+Üç kanallı, 5.794 parametreli hidden size 32 Attention referansının ayarları korundu. Attention size 64, dropout 0, AdamW weight decay 0,01, learning rate 0,001, batch size 16, en fazla 50 epoch, patience 10, seed 42, MPS ve 0 worker kullanıldı. Minimum validation loss checkpoint’leri karşılaştırıldı. Confusion matrix satırları gerçek, sütunları tahmin edilen sınıftır. Sıra normal ve yorgundur.
+
+| Fold | Model | En iyi epoch | Accuracy | Recall | F1 | ROC-AUC | Confusion matrix |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | Referans | 28 | %65,47 | %65,46 | 0,6530 | 0,6751 | `[[129, 68], [67, 127]]` |
+| 0 | Relative EAR | 11 | %62,40 | %55,15 | 0,5928 | 0,6868 | `[[137, 60], [87, 107]]` |
+| 1 | Referans | 12 | %67,94 | %64,86 | 0,6560 | 0,7069 | `[[176, 73], [78, 144]]` |
+| 1 | Relative EAR | 12 | %64,12 | %75,23 | 0,6640 | 0,7265 | `[[135, 114], [55, 167]]` |
+
+Relative EAR iki fold’da da ROC-AUC’yi artırdı, accuracy’yi düşürdü. Fold 0’da 20 ek yanlış negatif oluştu. Fold 1’de 23 daha az yanlış negatif karşılığında 41 ek yanlış pozitif oluştu. Recall ve F1 yönü fold’lar arasında değişti. Bu, iki fold’luk bir pilot bulgusudur. Fold 2–3 çalıştırılmadı, bağımsız test kümesi kullanılmadı ve MediaPipe cache değişmedi.
+
+[Çalıştırıcı](../scripts/experiments/relative_ear_pilot.py) · [Karşılaştırma CSV’si](../outputs/feature-ablation/featuregru-relative-ear-ecyxb4s1/comparison.csv)
+
+### Ham EAR ile birlikte Relative EAR pilotu
+
+İkinci pilot `[EAR, Relative EAR, MAR, landmark_ok]` kullandı. EAR/P90 ve eksik ölçüm kuralları önceki pilotla aynıydı. Üç ölçüm kanalı yalnızca training fold’daki geçerli karelerden standardize edildi. Geçersiz kareler dört sıfırla temsil edildi. Girdi genişliğinin 3’ten 4’e çıkmasıyla parametre sayısı 5.794’ten 5.890’a yükseldi. Diğer eğitim ayarları aynı kaldı. Yalnız Fold 0 ve 1 MPS üzerinde eğitildi. En iyi checkpoint epoch’ları 16 ve 6 idi.
+
+| Fold | Model | Accuracy | Recall | F1 | ROC-AUC | Confusion matrix |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| 0 | Referans | %65,47 | %65,46 | 0,6530 | 0,6751 | `[[129, 68], [67, 127]]` |
+| 0 | EAR yerine Relative EAR | %62,40 | %55,15 | 0,5928 | 0,6868 | `[[137, 60], [87, 107]]` |
+| 0 | Ham EAR + Relative EAR | %66,50 | %74,23 | 0,6874 | 0,6794 | `[[116, 81], [50, 144]]` |
+| 1 | Referans | %67,94 | %64,86 | 0,6560 | 0,7069 | `[[176, 73], [78, 144]]` |
+| 1 | EAR yerine Relative EAR | %64,12 | %75,23 | 0,6640 | 0,7265 | `[[135, 114], [55, 167]]` |
+| 1 | Ham EAR + Relative EAR | %62,42 | %65,77 | 0,6226 | 0,6993 | `[[148, 101], [76, 146]]` |
+
+Dört kanallı model Fold 0’da referansa göre 17 daha az yanlış negatif ve 13 ek yanlış pozitif verdi. Fold 1’de iki daha az yanlış negatif ve 28 ek yanlış pozitif verdi. ROC-AUC her iki fold’da da EAR’ın değiştirildiği pilotun altında kaldı. Dört kanallı girdinin katkısı iki fold arasında tutarlı değildi. P90 bütün klibi kullandığından sonuçlar klip sonu sınıflandırmasına aittir. Bağımsız test kullanılmadı ve cache değiştirilmedi.
+
+[Çalıştırma komutu](../scripts/experiments/README.md#relative-ear-pilotu) · [Karşılaştırma CSV’si](../outputs/feature-ablation/featuregru-relative-ear-dp_s5lu9/comparison.csv)
+
+### Relative EAR dört fold sonuçları
+
+Fold 0 ve 1 checkpoint’leri yeniden kullanıldı. Yalnızca Fold 2 ve 3, iki Relative EAR seçeneği için yeniden başlatılan modellerle eğitildi. Hidden size 32, attention size 64, dropout 0, AdamW weight decay 0,01, learning rate 0,001, batch size 16, en fazla 50 epoch, patience 10, seed 42, MPS ve sıfır worker korundu. Checkpoint seçimi minimum validation loss ile yapıldı. Cache ve bağımsız test kümesi üzerinde işlem yapılmadı.
+
+Aşağıdaki macro sonuçlarda dört fold eşit ağırlıklıdır. Standart sapma örneklem standart sapmasıdır.
+
+| Metrik | Ham EAR referansı | EAR yerine Relative EAR | Ham EAR + Relative EAR |
+| --- | --- | --- | --- |
+| Accuracy | 0,6964 ± 0,0436 | 0,6595 ± 0,0323 | 0,6793 ± 0,0494 |
+| Precision | 0,7033 ± 0,0599 | 0,6741 ± 0,0711 | 0,6908 ± 0,0990 |
+| Recall | 0,6288 ± 0,0719 | 0,5820 ± 0,1169 | 0,6233 ± 0,1050 |
+| Specificity | 0,7538 ± 0,0870 | 0,7279 ± 0,1407 | 0,7249 ± 0,1545 |
+| F1 | 0,6616 ± 0,0526 | 0,6153 ± 0,0392 | 0,6464 ± 0,0534 |
+| Balanced accuracy | 0,6913 ± 0,0437 | 0,6550 ± 0,0269 | 0,6741 ± 0,0468 |
+| ROC-AUC | 0,7203 ± 0,0575 | 0,7162 ± 0,0212 | 0,7169 ± 0,0523 |
+
+Pooled OOF sonuçları aynı 1.639 validation klibini kapsar. Confusion matrix satırları gerçek, sütunları tahmin edilen sınıfı gösterir. Sıra normal ve yorgundur.
+
+| Model | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ham EAR referansı | 0,6943 | 0,6961 | 0,6289 | 0,7532 | 0,6608 | 0,6910 | 0,7193 | `[[650, 213], [288, 488]]` |
+| EAR yerine Relative EAR | 0,6583 | 0,6543 | 0,5902 | 0,7196 | 0,6206 | 0,6549 | 0,7044 | `[[621, 242], [318, 458]]` |
+| Ham EAR + Relative EAR | 0,6754 | 0,6676 | 0,6263 | 0,7196 | 0,6463 | 0,6729 | 0,7121 | `[[621, 242], [290, 486]]` |
+
+#### Overfitting
+
+Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation loss eksi train loss olarak hesaplandı. Aşağıda dört fold ortalaması verilmiştir.
+
+| Model | Accuracy farkı en iyi → son (yp) | Loss farkı en iyi → son | Validation loss artışı |
+| --- | --- | --- | --- |
+| Ham EAR referansı | -0,09 → 3,19 | 0,0379 → 0,0786 | 0,0256 |
+| EAR yerine Relative EAR | 2,61 → 2,86 | 0,0242 → 0,0658 | 0,0237 |
+| Ham EAR + Relative EAR | 0,95 → 2,98 | 0,0250 → 0,0609 | 0,0155 |
+
+Ham EAR referansı macro ve pooled ROC-AUC’de önde kaldı. Relative EAR tek başına en düşük fold ROC-AUC sapmasını verdi (0,0212). Dört kanallı model, Relative EAR’ın tek başına kullanımına göre 28 daha az yanlış negatif üretti ve yanlış pozitif sayısı aynı kaldı. Referansa göre iki ek yanlış negatif ve 29 ek yanlış pozitif üretti. Dört kanallı modelin validation loss artışı referansın 0,0256 değerinden 0,0155’e indi. Bu iyileşme pooled sınıflandırma metriklerinde bir artışa dönüşmedi. Sonuçlar tek seed ve development fold’larıyla sınırlıdır.
+
+[Fold metrikleri](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/fold_metrics.csv) · [Macro ortalama ve SS](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/fold_mean_std.csv) · [Pooled metrikler](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/pooled_metrics.csv) · [Confusion matrix grafiği](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/pooled_confusion.svg) · [ROC](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/pooled_roc.svg) · [Loss eğrileri](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/overfitting_loss.svg) · [Accuracy eğrileri](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/overfitting_accuracy.svg)
