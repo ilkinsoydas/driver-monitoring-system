@@ -10,7 +10,7 @@ Bu belge, SUST-DDD geliştirme kümesinde dondurulmuş özelliklerle yapılan do
 - **MediaPipe.** NPZ dosyaları 100 kare için EAR, MAR, `landmark_ok`, 0–99 kare indeksi, 10 Hz zaman damgası ve kaynak SHA-256 içeriyor. Bütün kaynak hash’leri işlenmiş videolarla eşleşti. 2.479/163.900 karede (%1,51) geçersiz ölçüm vardı. Ham iki değer bu karelerde NaN, maske False idi. Geçerli karelerde NaN veya sonsuz değer yoktu.
 - **Sekiz kliplik kontrol.** Her fold’dan iki sınıf, toplam sekiz farklı sürücü seçildi. Yeniden çıkarılan 800 karenin her biri cache’te en yakın satırı aynı indekste verdi. MPS göreli L2 farkı **%4,17–5,22**, kosinüs benzerliği **0,99865–0,99913** idi. Fark CPU’da OpenCV 4.14.0 ve 4.12.0 ile de görüldü. Bu sonuç örneklerdeki kare hizasını destekliyor. NPY dosyalarında kaynak hash’i veya kare indeksi yer almadığından cache’in üretim geçmişi ve tüm kliplerin hizası kesin olarak doğrulanamadı. Eğitimlerde hazır cache kullanıldı.
 
-[MPS kontrolü](../outputs/feature-cache-validation-3j7rdvb4/reextraction.csv) · [CPU OpenCV 4.14](../outputs/feature-cache-validation-ocr8b5hu/reextraction.csv) · [CPU OpenCV 4.12](../outputs/feature-cache-validation-4ydsmajd/reextraction.csv)
+[MPS kontrolü](../outputs/feature-validation/feature-cache-validation-3j7rdvb4/reextraction.csv) · [CPU OpenCV 4.14](../outputs/feature-validation/feature-cache-validation-ocr8b5hu/reextraction.csv) · [CPU OpenCV 4.12](../outputs/feature-validation/feature-cache-validation-4ydsmajd/reextraction.csv)
 
 ## FeatureDataset ve FeatureGRU
 
@@ -66,7 +66,7 @@ MediaPipe, EfficientNet ve Fusion için training + validation RAM tamponları s�
 
 Batch 16’da iki ısınmış worker dosya tabanlı geçişi yaklaşık **0,53–0,99 sn** hızlandırdı. Mevcut CLI worker’ları her epoch’ta yeniden başlatıyor ve ilk açılış maliyeti bu kazançtan büyüktü. Karşılaştırmalı eğitimlerde üç model de dosyadan ve sıfır worker ile çalıştı. RAM ön yüklemesi benchmark’a özeldi.
 
-[60 ayarın ham verisi](../outputs/featuregru-speed-grid-v0zvvk2s/grid.csv) · [Terminal tablosu](../outputs/featuregru-speed-grid-v0zvvk2s/comparison.txt) · [İlk MediaPipe pilot benchmark’ı](../outputs/featuregru-mediapipe-benchmark-x6bk962r/benchmark.csv)
+[60 ayarın ham verisi](../outputs/benchmarks/featuregru-speed-grid-v0zvvk2s/grid.csv) · [Terminal tablosu](../outputs/benchmarks/featuregru-speed-grid-v0zvvk2s/comparison.txt) · [İlk MediaPipe pilot benchmark’ı](../outputs/benchmarks/featuregru-mediapipe-benchmark-x6bk962r/benchmark.csv)
 
 ## Eğitim protokolü
 
@@ -130,7 +130,7 @@ Her modelin 1.639 klibi kendi validation fold’undan bir kez puanlandı. Pooled
 | Fusion | %59,85 | %57,72 | %56,83 | %62,57 | 0,5727 | %59,70 | 0,6617 | `[[540, 323], [335, 441]]` |
 | Yalnız landmark_ok | %52,84 | %50,14 | %71,65 | %35,92 | 0,5899 | %53,79 | 0,5566 | `[[310, 553], [220, 556]]` |
 
-[Rapor](../outputs/featuregru-4fold-comparison-ck3sVPBa/report.json) · [Fold CSV](../outputs/featuregru-4fold-comparison-ck3sVPBa/model_fold_metrics.csv) · [Model grafikleri](../outputs/featuregru-4fold-comparison-ck3sVPBa/model_comparison.svg) · [ROC eğrileri](../outputs/featuregru-4fold-comparison-ck3sVPBa/pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-4fold-comparison-ck3sVPBa/pooled_confusion_matrices.svg)
+[Rapor](../outputs/featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/report.json) · [Fold CSV](../outputs/featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/model_fold_metrics.csv) · [Model grafikleri](../outputs/featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/model_comparison.svg) · [ROC eğrileri](../outputs/featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/pooled_confusion_matrices.svg)
 
 ### Eğitim–validation farkı
 
@@ -151,17 +151,17 @@ Fark, training accuracy eksi validation accuracy olarak hesaplandı. Birim yüzd
 | Fusion | 2 | 21,10 | 25,57 |
 | Fusion | 3 | 24,39 | 32,53 |
 
-MediaPipe’ın ortalama farkı **1,79** yüzde puandan **8,01** yüzde puana çıktı. Son validation loss, dört fold’da da en düşük değerin üzerindeydi. Artış **0,0475–0,0886**. Bu, en iyi checkpoint sonrasında overfitting ile uyumlu. Fold 2 ve 3’te en iyi checkpoint farkı negatifti. EfficientNet ve Fusion’ın son epoch farkları MediaPipe’tan daha büyüktü. [Fold 0 loss eğrileri](../outputs/featuregru-fold0-comparison-ZWxIlyx3/fold0_loss_comparison.svg)
+MediaPipe’ın ortalama farkı **1,79** yüzde puandan **8,01** yüzde puana çıktı. Son validation loss, dört fold’da da en düşük değerin üzerindeydi. Artış **0,0475–0,0886**. Bu, en iyi checkpoint sonrasında overfitting ile uyumlu. Fold 2 ve 3’te en iyi checkpoint farkı negatifti. EfficientNet ve Fusion’ın son epoch farkları MediaPipe’tan daha büyüktü. [Fold 0 loss eğrileri](../outputs/featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/fold0_loss_comparison.svg)
 
 MediaPipe’ta en iyi checkpoint’ten son epoch’a ortalama training accuracy **%70,83’ten %73,81’e** yükseldi, validation accuracy **%69,04’ten %65,80’e** düştü. Training loss dört fold’da da **0,0347–0,0530** azaldı. En büyük validation loss artışı Fold 0’da görüldü ve loss **0,6594’ten 0,7480’e** çıktı. Aynı aralıkta ortalama validation loss artışı MediaPipe için **0,0599**, EfficientNet için **0,6451**, Fusion için **0,6685** oldu.
 
 | Model | Training ve validation loss | Training ve validation accuracy |
 | --- | --- | --- |
-| MediaPipe | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/mediapipe_loss.svg) | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/mediapipe_accuracy.svg) |
-| EfficientNet | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/efficientnet_loss.svg) | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/efficientnet_accuracy.svg) |
-| Fusion | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/fusion_loss.svg) | [Dört fold](../outputs/featuregru-overfitting-8iiltgrc/fusion_accuracy.svg) |
+| MediaPipe | [Dört fold](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/mediapipe_loss.svg) | [Dört fold](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/mediapipe_accuracy.svg) |
+| EfficientNet | [Dört fold](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/efficientnet_loss.svg) | [Dört fold](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/efficientnet_accuracy.svg) |
+| Fusion | [Dört fold](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/fusion_loss.svg) | [Dört fold](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/fusion_accuracy.svg) |
 
-Kesikli çizgiler minimum validation loss checkpoint’ini gösterir. Son epoch, early stopping öncesi son kayıttır. [12 koşunun ham epoch ve fark değerleri](../outputs/featuregru-overfitting-8iiltgrc/epoch_gaps.csv)
+Kesikli çizgiler minimum validation loss checkpoint’ini gösterir. Son epoch, early stopping öncesi son kayıttır. [12 koşunun ham epoch ve fark değerleri](../outputs/featuregru-comparisons/featuregru-overfitting-8iiltgrc/epoch_gaps.csv)
 
 ## Landmark geçerlilik kontrolü
 
@@ -174,7 +174,7 @@ Tek girdi klipteki geçersiz landmark karelerinin oranıydı. StandardScaler ve 
 | 2 | 0,5237 | %0,17 | %0,77 |
 | 3 | 0,5969 | %0,21 | %1,90 |
 
-Fold ROC-AUC **0,5720 ± 0,0376**, pooled ROC-AUC **0,5566**. Ölçüm başarısızlığı dört fold’da da sınıfla ilişkiliydi. Bu kontrol, toplam eksiklik oranının sinyalini ölçer. FeatureGRU’nun maske sütununa bağımlılığı veya eksik karelerin zaman örüntüsündeki ek sinyal ölçülmedi. [Kontrol fold metrikleri](../outputs/featuregru-4fold-comparison-ck3sVPBa/landmark_ok_fold_metrics.csv)
+Fold ROC-AUC **0,5720 ± 0,0376**, pooled ROC-AUC **0,5566**. Ölçüm başarısızlığı dört fold’da da sınıfla ilişkiliydi. Bu kontrol, toplam eksiklik oranının sinyalini ölçer. FeatureGRU’nun maske sütununa bağımlılığı veya eksik karelerin zaman örüntüsündeki ek sinyal ölçülmedi. [Kontrol fold metrikleri](../outputs/featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/landmark_ok_fold_metrics.csv)
 
 ## Önceki CNNGRU sonuçları
 
@@ -204,7 +204,7 @@ CNNGRU Attention’ın training süresi fold başına **568,05 ± 153,33 sn** id
 
 Önceki Original CNNGRU analizinde son 20 karenin gradyan duyarlılığı payı Fold 0’da Last için **%88,93**, Mean için **%16,65**, Attention için **%16,74** idi. Dondurulmuş Original CNN özelliklerinin Fold 0 linear probe ROC-AUC’si **0,4824–0,5181** aralığındaydı. FeatureGRU karşılaştırması farklı girdiler ve eğitilebilir bir zamansal başlık kullanıyor.
 
-[CNNGRU dört fold raporu](../outputs/cnngru-attention-oof-k97u1pfv/report.json) · [CNNGRU Fold 0 pooling analizi](../outputs/cnngru-pooling-temporal-5_903m_k/classification_metrics.csv) · [CNNGRU linear probe CSV](../outputs/cnngru-feature-separability-3lhno0uf/linear_probe_metrics.csv)
+[CNNGRU dört fold raporu](../outputs/cnn-analyses/cnngru-attention-oof-k97u1pfv/report.json) · [CNNGRU Fold 0 pooling analizi](../outputs/cnn-analyses/cnngru-pooling-temporal-5_903m_k/classification_metrics.csv) · [CNNGRU linear probe CSV](../outputs/cnn-analyses/cnngru-feature-separability-3lhno0uf/linear_probe_metrics.csv)
 
 ## EAR ve MAR ayrılabilirliği
 
@@ -221,7 +221,7 @@ MAR klip medyanları birbirine yakındı ve sürücü içi farkın yönü karı�
 
 Histogram ve KDE görsel olarak bütün geçerli karelerin birleşik P99’una kadar gösterilir. Üst kuyruk istatistiklerden çıkarılmadı. Boxplot’lar kare başına ağırlık vermek yerine klip medyanlarını kullanır.
 
-[Histogram, boxplot ve yoğunluk](../outputs/mediapipe-ear-mar-x5i4orn1/class_distributions.svg) · [Sürücü dağılımları](../outputs/mediapipe-ear-mar-x5i4orn1/driver_distributions.svg) · [Sınıfların zamansal profilleri](../outputs/mediapipe-ear-mar-x5i4orn1/temporal_class_profiles.svg) · [Örnek kliplerin zaman serileri](../outputs/mediapipe-ear-mar-x5i4orn1/temporal_clip_examples.svg) · [Klip istatistikleri](../outputs/mediapipe-ear-mar-x5i4orn1/clip_statistics.csv) · [Sürücü içi karşılaştırma](../outputs/mediapipe-ear-mar-x5i4orn1/within_driver_comparison.csv)
+[Histogram, boxplot ve yoğunluk](../outputs/feature-validation/mediapipe-ear-mar-x5i4orn1/class_distributions.svg) · [Sürücü dağılımları](../outputs/feature-validation/mediapipe-ear-mar-x5i4orn1/driver_distributions.svg) · [Sınıfların zamansal profilleri](../outputs/feature-validation/mediapipe-ear-mar-x5i4orn1/temporal_class_profiles.svg) · [Örnek kliplerin zaman serileri](../outputs/feature-validation/mediapipe-ear-mar-x5i4orn1/temporal_clip_examples.svg) · [Klip istatistikleri](../outputs/feature-validation/mediapipe-ear-mar-x5i4orn1/clip_statistics.csv) · [Sürücü içi karşılaştırma](../outputs/feature-validation/mediapipe-ear-mar-x5i4orn1/within_driver_comparison.csv)
 
 ## MediaPipe pooling karşılaştırması
 
@@ -274,7 +274,7 @@ Accuracy farkı train accuracy eksi validation accuracy olarak hesaplandı. Biri
 
 Pooled ROC-AUC en yüksek **Attention** modelinde (**0,7157**), pooled balanced accuracy en yüksek **Attention** modelinde (**%68,50**) ölçüldü. Ortalama train–validation accuracy farkı en iyi checkpoint’ten son epoch’a Last için 0,63 → 4,58 yüzde puan, Mean için -1,04 → 2,82 yüzde puan, Attention için 1,79 → 8,01 yüzde puan oldu. Validation loss artışı ve training loss düşüşü birlikte değerlendirildi. Bu farklılıklar yalnızca mevcut sürücü bazlı validation fold’larına aittir.
 
-[Fold metrikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooled_metrics.csv) · [Pooled ROC](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_confusion.svg) · [Loss eğrileri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_accuracy.svg)
+[Fold metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/fold_mean_std.csv) · [OOF metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/pooled_metrics.csv) · [Pooled ROC](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/pooling_pooled_confusion.svg) · [Loss eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/pooling_overfitting_accuracy.svg)
 
 ## MediaPipe Attention gizli boyut karşılaştırması
 
@@ -322,7 +322,7 @@ Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation 
 
 Pooled ROC-AUC en yüksek **32** birimde (**0,7193**), balanced accuracy en yüksek **32** birimde (**%69,10**). 128 referansına göre 32 birim yaklaşık **%90,3 daha az parametre** kullanırken pooled balanced accuracy **0,60 yüzde puan** arttı. Pooled recall **1,93 yüzde puan** düştü ve F1 **0,0015** azaldı. En iyi checkpoint’ten son epoch’a ortalama validation loss artışı **16** birimde en düşüktü (**0,0160**), ancak pooled balanced accuracy de bu genişlikte en düşüktü. 32 birimde validation loss artışı **0,0256**, 128’de **0,0599** oldu. Bu karşılaştırma tek seed ve dört geliştirme fold’una dayanır.
 
-[Fold metrikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_accuracy.svg) · [ROC eğrileri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_confusion.svg)
+[Fold metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/fold_mean_std.csv) · [OOF metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/pooled_metrics.csv) · [Loss eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_overfitting_accuracy.svg) · [ROC eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_roc.svg) · [Confusion matrix grafikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_pooled_confusion.svg)
 
 ### Sonraki deneylerin referans adayı
 
@@ -375,7 +375,7 @@ Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation 
 
 **0,0 dropout referans aday olarak kaldı.** Üç dropout ayarı da son epoch’taki accuracy farkını ve validation loss artışını azalttı. Buna karşılık üçü de pooled accuracy, recall, F1, balanced accuracy ve ROC-AUC’de 0,0 referansının altında kaldı. 0,3 ayarında validation loss artışı en düşüktü (**0,0179**, referans **0,0256**). Pooled ROC-AUC **0,7047** idi, referans **0,7193**. Sonuçlar tek seed ve dört geliştirme fold’una aittir.
 
-[Fold metrikleri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_accuracy.svg) · [Pooled ROC](../outputs/featuregru-mediapipe-dropout-AjRKQNlP/dropout_pooled_roc.svg)
+[Fold metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/fold_metrics.csv) · [Ortalama ve standart sapma](../outputs/hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/fold_mean_std.csv) · [OOF metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/pooled_metrics.csv) · [Loss eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/dropout_overfitting_accuracy.svg) · [Pooled ROC](../outputs/hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/dropout_pooled_roc.svg)
 
 ## MediaPipe Attention AdamW weight decay karşılaştırması
 
@@ -426,7 +426,7 @@ Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation 
 
 **0,01 referans aday olarak kaldı.** 0,0, 0,0001 ve 0,001 aynı pooled confusion matrix’i verdi. Her biri referansa göre üç klipte karar değiştirdi ve bir ek doğru tahmin üretti. En yüksek pooled ROC-AUC **0,71945**, referans **0,71931** idi. 0,1 ile ortalama validation loss artışı **0,0256’dan 0,0223’e**, son accuracy farkı **3,19’dan 2,59 yüzde puana** düştü. Aynı ayarda pooled ROC-AUC **0,71826** oldu ve referansa göre iki ek yorgunluk klibi kaçırıldı. Her ayarda en iyi ve son epoch numaraları fold bazında aynı kaldı. Bu küçük farklar tek seed ve dört geliştirme fold’unda ölçüldü.
 
-[Fold metrikleri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_metrics.csv) · [Ortalamalar ve standart sapmalar](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/pooled_metrics.csv) · [Loss eğrileri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_accuracy.svg) · [Pooled ROC](../outputs/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_pooled_roc.svg)
+[Fold metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_metrics.csv) · [Ortalamalar ve standart sapmalar](../outputs/hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/fold_mean_std.csv) · [OOF metrikleri](../outputs/hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/pooled_metrics.csv) · [Loss eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_loss.svg) · [Accuracy eğrileri](../outputs/hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_overfitting_accuracy.svg) · [Pooled ROC](../outputs/hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/weight_decay_pooled_roc.svg)
 
 ## MediaPipe özellik ablasyonu
 
@@ -512,7 +512,7 @@ Accuracy farkı train accuracy eksi validation accuracy. Loss farkı validation 
 
 Üç kanallı referans en yüksek pooled ROC-AUC ve balanced accuracy değerlerini verdi. Maskeyi kaldırınca ROC-AUC 0,7193’ten 0,7174’e indi ve 42 ek yanlış negatif oluştu. MAR çıkarıldığında pooled ROC-AUC her iki maske koşulunda da yaklaşık 0,05 düştü. Yalnız EAR en yüksek recall’a ulaştı, ancak 334 yanlış pozitifle referansın 213 yanlış pozitifinin üzerine çıktı. Daha düşük validation loss artışı bazı ablasyonlarda daha düşük genelleme performansıyla birlikte görüldü. Giriş genişliği değiştikçe GRU parametre sayısı da değişti. Sonuçlar tek seed ve geliştirme fold’larıyla sınırlıdır.
 
-[Fold metrikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/fold_metrics.csv) · [Ortalama ve standart sapmalar](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/fold_mean_std.csv) · [OOF metrikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/pooled_metrics.csv) · [Confusion matrix](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_pooled_confusion.svg) · [ROC eğrileri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_pooled_roc.svg) · [Loss grafikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_overfitting_loss.svg) · [Accuracy grafikleri](../outputs/featuregru-mediapipe-ablation-O5FU1PzE/ablation_overfitting_accuracy.svg)
+[Fold metrikleri](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/fold_metrics.csv) · [Ortalama ve standart sapmalar](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/fold_mean_std.csv) · [OOF metrikleri](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/pooled_metrics.csv) · [Confusion matrix](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/ablation_pooled_confusion.svg) · [ROC eğrileri](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/ablation_pooled_roc.svg) · [Loss grafikleri](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/ablation_overfitting_loss.svg) · [Accuracy grafikleri](../outputs/feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/ablation_overfitting_accuracy.svg)
 
 ## Deneysel sınırlılıklar
 

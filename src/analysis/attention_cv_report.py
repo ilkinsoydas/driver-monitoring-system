@@ -10,6 +10,7 @@ from pathlib import Path
 import torch
 from tqdm import tqdm
 
+from src.experiment_outputs import CNN_ANALYSES, resolve_experiment_path
 from src.analysis.cnn_gru_features import CLASSES, classification_metrics, load_checkpoint
 from src.data import create_video_dataloader
 from src.training.reporting import plt, write_csv, write_json
@@ -129,13 +130,14 @@ def main() -> None:
     torch.set_num_threads(4)
     device = resolve_device(args.device)
     metadata, expected = development_metadata(args.project_root)
-    output = args.project_root / "outputs"
+    output = args.project_root / "outputs" / CNN_ANALYSES
     output.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="cnngru-attention-oof-", dir=output))
     print(f"Results: {directory.resolve()} | device={device}", flush=True)
 
     predictions, folds, histories = [], [], []
     for fold, checkpoint in enumerate(args.checkpoints):
+        checkpoint = resolve_experiment_path(checkpoint, args.project_root)
         rows, metrics, history = evaluate_fold(fold, checkpoint, args, device, metadata)
         predictions.extend(rows)
         folds.append(metrics)

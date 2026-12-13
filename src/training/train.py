@@ -17,6 +17,7 @@ from src.data import create_video_dataloader
 from src.data.feature_dataset import (
     DEFAULT_MEDIAPIPE_FEATURES, FEATURE_DIMS, MEDIAPIPE_FEATURE_COLUMNS, create_feature_dataloader,
 )
+from src.experiment_outputs import OUTPUT_CATEGORIES, training_output_root
 from src.models import CNNGRU
 from src.models.feature_gru import FeatureGRU
 
@@ -53,7 +54,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--augment", action="store_true", help="Augment training clips online")
     parser.add_argument("--patience", type=positive_int, default=7)
     parser.add_argument("--project-root", default=".")
-    parser.add_argument("--output-root", default="outputs")
+    parser.add_argument("--output-root", type=Path, help="Write runs under this directory")
+    parser.add_argument("--output-category", choices=OUTPUT_CATEGORIES,
+                        help="Select the category directory for this experiment")
     parser.add_argument("--max-batches", type=positive_int, help="Limit each phase for smoke tests")
     args = parser.parse_args()
     if not 0.0 <= args.dropout < 1.0:
@@ -254,7 +257,12 @@ def main() -> None:
     args = parse_args()
     device = resolve_device(args.device)
     check_split_metadata(Path(args.project_root) / "data/metadata/data_splits.csv")
-    output = Path(args.output_root).resolve()
+    output = training_output_root(
+        Path(args.project_root), args.model,
+        ablation=args.mediapipe_features not in (None, DEFAULT_MEDIAPIPE_FEATURES),
+        output_root=args.output_root, category=args.output_category,
+    )
+    args.output_root = str(output)
     output.mkdir(parents=True, exist_ok=True)
     mode = "smoke" if args.max_batches is not None else "cv"
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")

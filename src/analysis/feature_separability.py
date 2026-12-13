@@ -17,6 +17,7 @@ from sklearn.preprocessing import StandardScaler
 from torch import Tensor
 from tqdm import tqdm
 
+from src.experiment_outputs import CNN_ANALYSES, resolve_experiment_path
 from src.analysis.cnn_gru_features import CLASSES, load_checkpoint
 from src.data import create_video_dataloader
 from src.models import CNNGRU
@@ -205,6 +206,7 @@ def main() -> None:
     checkpoints = {}
     for mode in MODES:
         path = getattr(args, mode)
+        path = resolve_experiment_path(path, args.project_root)
         model, epoch = load_checkpoint(0, path, mode)
         models[mode] = model.requires_grad_(False).to(device)
         checkpoints[mode] = {"path": str(path.resolve()), "epoch": epoch}
@@ -220,7 +222,7 @@ def main() -> None:
     loaders["train"] = torch.utils.data.DataLoader(
         train_loader.dataset, batch_size=args.batch_size, num_workers=args.num_workers,
     )
-    output = args.project_root / "outputs"
+    output = args.project_root / "outputs" / CNN_ANALYSES
     output.mkdir(parents=True, exist_ok=True)
     directory = Path(tempfile.mkdtemp(prefix="cnngru-feature-separability-", dir=output))
     print(f"Results: {directory.resolve()} | device={device}", flush=True)

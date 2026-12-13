@@ -15,6 +15,7 @@ from torch import Tensor, nn
 from torch.nn import functional as F
 from tqdm import tqdm
 
+from src.experiment_outputs import CNN_ANALYSES, resolve_experiment_path
 from src.data import create_video_dataloader
 from src.models import CNNGRU
 from src.training.reporting import plt, write_csv, write_json
@@ -481,7 +482,11 @@ def main() -> None:
     if args.compare_attention is not None and args.compare_mean is None:
         parser.error("--compare-attention requires --compare-mean")
     torch.set_num_threads(4)
-    output = args.project_root / "outputs"
+    for option in ("fold_0", "fold_1", "compare_mean", "compare_attention"):
+        checkpoint = getattr(args, option)
+        if checkpoint is not None:
+            setattr(args, option, resolve_experiment_path(checkpoint, args.project_root))
+    output = args.project_root / "outputs" / CNN_ANALYSES
     output.mkdir(parents=True, exist_ok=True)
     mode = "baseline-temporal" if args.temporal_only else "baseline-features"
     if args.compare_mean is not None:
