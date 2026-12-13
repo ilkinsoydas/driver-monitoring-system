@@ -9,7 +9,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": "exp22_optimized_tcn_trial6",
+    "experiment_name": "exp23_optimized_tcn_weighted_ce",
     "feature_extractor": "combined_projection",
     "augmented_features": False,
     "cnn_projection_dim": 8,
@@ -30,6 +30,7 @@ EXPERIMENT_CONFIG = {
     "max_epochs": 50,
     "num_workers": 2,
     "patience": 15,
+    "drowsy_class_weight": 1.5,
 }
 
 base_image = (

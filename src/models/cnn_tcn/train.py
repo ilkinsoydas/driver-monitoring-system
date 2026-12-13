@@ -50,6 +50,7 @@ class TrainingConfig:
     cnn_learning_rate: float = 0.0001
     augmented_features: bool = False
     kernel_size: int = 3
+    drowsy_class_weight: float = 1.0
     
 def create_optimizer(
     model: nn.Module,
@@ -443,7 +444,13 @@ def train_fold(
     ).to(device)
 
     optimizer = create_optimizer(model, config)
-    criterion = nn.CrossEntropyLoss()
+    criterion = nn.CrossEntropyLoss(
+        weight=torch.tensor(
+            [1.0, config.drowsy_class_weight],
+            dtype=torch.float32,
+            device=device,
+        )
+    )
 
     timestamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S_%f")
     run_dir = (
