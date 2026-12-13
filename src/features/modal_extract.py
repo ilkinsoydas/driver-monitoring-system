@@ -48,6 +48,10 @@ def extract(frame_batch_size: int = 16) -> str:
 
     config = FeatureExtractionConfig(
         project_root=Path("/project"),
+        split="test",
+        report_csv=Path("data/metadata/preprocessing_test_results.csv"),
+        output_dir=Path("data/features/efficientnet_b0_test"),
+        manifest_path=Path("data/metadata/efficientnet_b0_test_features.csv"),
         frame_batch_size=frame_batch_size,
     )
 
