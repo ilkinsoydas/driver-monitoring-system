@@ -13,7 +13,7 @@ from src.data.combined_feature_dataset import CombinedFeatureDataset
 from src.models.cnn_tcn.model import CNNTCN
 
 ROOT = Path(__file__).resolve().parents[3]
-EXPERIMENT = "combined_projection_cnn8_tcn_channels_32_driver_balanced_50_frames_wd_0p001"
+EXPERIMENT = "exp22_optimized_tcn_trial6"
 
 
 @torch.inference_mode()
@@ -26,10 +26,13 @@ def evaluate_fold(run, config):
         raise ValueError(f"Fold {fold}: checkpoint and best epoch disagree")
 
     model = CNNTCN(
-        feature_extractor=config["feature_extractor"], tcn_channels=tuple(config["tcn_channels"]),
-        dropout=config["dropout"], cnn_projection_dim=config["cnn_projection_dim"],
+        feature_extractor=config["feature_extractor"],
+        tcn_channels=tuple(config["tcn_channels"]),
+        dropout=config["dropout"],
+        cnn_projection_dim=config["cnn_projection_dim"],
         cnn_projection_dropout=config.get("cnn_projection_dropout", 0.0),
         temporal_pooling=config["model"]["temporal_selection"],
+        kernel_size=config.get("kernel_size", 3),
     )
     model.load_state_dict(checkpoint["model_state_dict"])
     model.eval()
@@ -56,12 +59,29 @@ def evaluate_fold(run, config):
 
 def metrics(oof, threshold):
     predicted = oof.drowsy_score > threshold
-    tn, fp, fn, tp = confusion_matrix(oof.label, predicted, labels=[0, 1]).ravel()
-    normal, drowsy = tn / (tn + fp), tp / (tp + fn)
-    return dict(threshold=threshold, macro_f1=f1_score(oof.label, predicted, average="macro"),
-                accuracy=(tp + tn) / len(oof), balanced_accuracy=(normal + drowsy) / 2,
-                normal_recall=normal, drowsy_recall=drowsy,
-                drowsy_precision=tp / (tp + fp) if tp + fp else 0, fp=fp, fn=fn)
+
+    tn, fp, fn, tp = confusion_matrix(
+        oof.label, predicted, labels=[0, 1]
+    ).ravel()
+
+    normal = tn / (tn + fp)
+    drowsy = tp / (tp + fn)
+    precision = tp / (tp + fp) if tp + fp else 0
+
+    f2 = 5 * tp / (5 * tp + 4 * fn + fp)
+
+    return dict(
+        threshold=threshold,
+        macro_f1=f1_score(oof.label, predicted, average="macro"),
+        accuracy=(tp + tn) / len(oof),
+        balanced_accuracy=(normal + drowsy) / 2,
+        normal_recall=normal,
+        drowsy_recall=drowsy,
+        drowsy_precision=precision,
+        drowsy_f2=f2,
+        fp=fp,
+        fn=fn,
+    )
 
 
 def main():
@@ -83,14 +103,30 @@ def main():
     best = ranked.iloc[0]
     oof["prediction_050"] = (oof.drowsy_score > 0.50).astype(int)
     oof["prediction_best"] = (oof.drowsy_score > best.threshold).astype(int)
-    out = ROOT / "outputs/threshold_analysis/experiment14" / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    out = (
+        ROOT / "outputs/threshold_analysis/experiment22"
+        / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    )
     out.mkdir(parents=True, exist_ok=False)
     table.to_csv(out / "threshold_metrics.csv", index=False)
     oof.to_csv(out / "oof_predictions.csv", index=False)
-    higher = ranked[ranked.drowsy_recall > best.drowsy_recall]
-    print(pd.concat([table.tail(1), ranked.head(1), higher.head(1),
-                     higher.sort_values("drowsy_recall", ascending=False, kind="stable").head(1)]
-                    ).drop_duplicates().to_string(index=False))
+    print("\nTHRESHOLD KARŞILAŞTIRMASI")
+
+    selected = table[
+        table["threshold"].isin([
+            0.50, 0.45, 0.40, 0.35,
+            0.30, 0.25, 0.20, 0.10
+        ])
+    ]
+
+    print(selected.to_string(index=False))
+
+    print("\nEN YÜKSEK MACRO-F1")
+    print(table.nlargest(1, "macro_f1").to_string(index=False))
+
+    print("\nEN YÜKSEK DROWSY F2")
+    print(table.nlargest(1, "drowsy_f2").to_string(index=False))
+
     print(out)
 
 
