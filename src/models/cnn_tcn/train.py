@@ -48,6 +48,7 @@ class TrainingConfig:
     cnn_projection_dropout: float = 0.0
     temporal_pooling: str = "last"
     cnn_learning_rate: float = 0.0001
+    augmented_features: bool = False
     
 def create_optimizer(
     model: nn.Module,
@@ -414,6 +415,11 @@ def train_fold(
 
     if config.feature_extractor == "mediapipe_temporal":
         loader_kwargs["use_temporal_features"] = True
+
+    if config.augmented_features:
+        if config.feature_extractor != "combined_projection":
+            raise ValueError("Augmentation requires combined_projection")
+        loader_kwargs["augmented_features"] = True
 
     train_loader = create_loader(
         "train",

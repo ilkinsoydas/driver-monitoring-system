@@ -8,6 +8,17 @@ from src.data.feature_dataset import FeatureDataset
 from src.data.mediapipe_dataset import MediaPipeFeatureDataset
 
 
+def resolve_variant(root, directory, stored, video):
+    if not isinstance(stored, str) or not stored.strip():
+        raise ValueError(f"{video}: invalid feature_path={stored!r}")
+    path = (root / stored).resolve()
+    if not path.is_relative_to(directory) or path.suffix != ".npy":
+        raise ValueError(f"{video}: invalid variant {stored!r} -> {path}; expected NPY under {directory}")
+    if not path.is_file():
+        raise FileNotFoundError(f"{video}: missing variant {stored!r} -> {path}; project_root={root}")
+    return path
+
+
 class CombinedFeatureDataset(Dataset):
 
     def __init__(
@@ -17,6 +28,7 @@ class CombinedFeatureDataset(Dataset):
         project_root: str | Path = ".",
         frame_stride: int = 1,
         use_temporal_features: bool = False,
+        augmented_features: bool = False,
     ) -> None:
 
         root = Path(project_root).resolve()
@@ -92,6 +104,24 @@ class CombinedFeatureDataset(Dataset):
         ):
             raise ValueError("Video kayıtları birebir eşleşmiyor.")
 
+        self.variants = {}
+        if augmented_features and split == "train":
+            directory = (root / "data/features/efficientnet_b0_augmented").resolve()
+            variants = pd.read_csv(directory / "manifest.csv")
+            variants = variants.loc[variants.video_path.isin(cnn_video_ids)]
+            if variants.duplicated(["video_path", "augmentation_id"]).any() or variants.feature_path.duplicated().any():
+                raise ValueError("Duplicate augmentation record")
+            original = manifest.set_index("video_path")
+            for video, group in variants.groupby("video_path"):
+                row = original.loc[video]
+                if any(not group[col].eq(row[col]).all() for col in ("fold", "class", "driver_id", "split")):
+                    raise ValueError(f"Variant metadata mismatch: {video}")
+                paths = [resolve_variant(root, directory, path, video)
+                         for path in group.sort_values("augmentation_id").feature_path]
+                self.variants[video] = [root / row.feature_path, *paths]
+            if set(self.variants) != cnn_video_ids or variants.groupby("video_path").augmentation_id.nunique().nunique() != 1:
+                raise ValueError("Incomplete training variants")
+
     def __len__(self) -> int:
         return len(self.pairs)
 
@@ -99,7 +129,13 @@ class CombinedFeatureDataset(Dataset):
 
         cnn_index, mp_index = self.pairs[index]
 
-        cnn_features, label = self.cnn_dataset[cnn_index]
+        if self.variants:
+            video, label = self.mp_dataset.samples[mp_index]
+            paths = self.variants[video]
+            path = paths[torch.randint(len(paths), ()).item()]
+            cnn_features = self.cnn_dataset.load_features(path)
+        else:
+            cnn_features, label = self.cnn_dataset[cnn_index]
         mp_features, _ = self.mp_dataset[mp_index]
 
         if cnn_features.shape[0] != mp_features.shape[0]:
@@ -128,6 +164,7 @@ def create_combined_feature_dataloader(
     driver_balanced_sampling: bool = False,
     frame_stride: int = 1,
     use_temporal_features: bool = False,
+    augmented_features: bool = False,
 ) -> DataLoader:
 
     dataset = CombinedFeatureDataset(
@@ -136,6 +173,7 @@ def create_combined_feature_dataloader(
         project_root=project_root,
         frame_stride=frame_stride,
         use_temporal_features=use_temporal_features,
+        augmented_features=augmented_features,
     )
 
     sampler = None

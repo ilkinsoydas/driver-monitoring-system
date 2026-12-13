@@ -9,8 +9,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": "combined_finetune_cnn8_tcn_channels_32_driver_balanced_50_frames",
-    "feature_extractor": "combined_finetune",
+    "experiment_name": "exp20_frozen_cnn8_mediapipe32_tcn32_photometric_aug2",
+    "feature_extractor": "combined_projection",
+    "augmented_features": True,
     "cnn_projection_dim": 8,
     "cnn_projection_dropout": 0.0,
     "temporal_pooling": "last",
@@ -24,9 +25,9 @@ EXPERIMENT_CONFIG = {
     "learning_rate": 0.001,
     "cnn_learning_rate": 0.0001,
     "batch_size": 16,
-    "max_epochs": 40,
+    "max_epochs": 50,
     "num_workers": 2,
-    "patience": 10,
+    "patience": 15,
 }
 
 image = (
@@ -156,6 +157,8 @@ def train_on_modal(fold: int, experiment_config: dict):
     )
     from src.models.cnn_tcn.train import TrainingConfig, train_fold
 
+    if experiment_config.get("augmented_features"):
+        data_volume.reload()
     parameters = experiment_config.copy()
     experiment_name = parameters.pop("experiment_name")
     channels = parameters.pop("tcn_channels", 64)

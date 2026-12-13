@@ -106,6 +106,9 @@ class FeatureDataset(Dataset):
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, int]:
         path, label = self.samples[index]
+        return self.load_features(path), label
+
+    def load_features(self, path: Path) -> torch.Tensor:
         features = np.load(path, allow_pickle=False)
 
         if features.shape != (100, 1280):
@@ -122,7 +125,7 @@ class FeatureDataset(Dataset):
         if self.temporal_centering:
             features = features - features.mean(axis=0, keepdims=True)
 
-        return torch.from_numpy(features), label
+        return torch.from_numpy(features)
     
 def create_feature_dataloader(
     split: str,
