@@ -44,6 +44,7 @@ class TrainingConfig:
     exclude_weight_norm_v_from_decay: bool = False
     dropout: float = 0.2
     cnn_projection_dim: int = 32
+    cnn_projection_dropout: float = 0.0
     
 def create_optimizer(model: nn.Module, config: TrainingConfig) -> torch.optim.Adam:
     parameters = model.parameters()
@@ -367,6 +368,7 @@ def train_fold(
         tcn_channels=config.tcn_channels,
         dropout=config.dropout,
         cnn_projection_dim=config.cnn_projection_dim,
+        cnn_projection_dropout=config.cnn_projection_dropout,
     ).to(device)
 
     optimizer = create_optimizer(model, config)

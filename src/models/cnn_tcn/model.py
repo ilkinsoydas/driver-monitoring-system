@@ -11,6 +11,7 @@ class CNNTCN(nn.Module):
         tcn_channels: tuple[int, ...] = (64, 64, 64, 64, 64),
         dropout: float = 0.2,
         cnn_projection_dim: int = 32,
+        cnn_projection_dropout: float = 0.0,
     ) -> None:
         super().__init__()
         if len(tcn_channels) != 5 or any(c <= 0 for c in tcn_channels):
@@ -48,6 +49,7 @@ class CNNTCN(nn.Module):
             self.cnn_projection = nn.Sequential(
                 nn.Linear(1280, cnn_projection_dim),
                 nn.ReLU(),
+                nn.Dropout(cnn_projection_dropout),
             )
 
             self.mediapipe_projection = nn.Sequential(
