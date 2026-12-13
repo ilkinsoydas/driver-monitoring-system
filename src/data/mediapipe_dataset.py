@@ -7,6 +7,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
 from src.features.mp_features import MediaPipe
+from src.features.mediapipe_temporal import TemporalFeatureScaler
 
 
 class MediaPipeFeatureDataset(Dataset):
@@ -20,6 +21,7 @@ class MediaPipeFeatureDataset(Dataset):
         mediapipe_dir: str | Path = "data/features/mediapipe",
         splits_csv: str | Path = "data/metadata/data_splits.csv",
         frame_stride: int = 1,
+        use_temporal_features: bool = False,
     ) -> None:
         if split not in {"train", "validation"}:
             raise ValueError("split: train veya validation olmalı.")
@@ -35,6 +37,7 @@ class MediaPipeFeatureDataset(Dataset):
         root = Path(project_root).resolve()
         self.reader = MediaPipe(root / mediapipe_dir)
         self.frame_stride = frame_stride
+        self.use_temporal_features = use_temporal_features
 
         metadata = pd.read_csv(
             root / splits_csv, sep=";", encoding="utf-8-sig"
@@ -68,9 +71,33 @@ class MediaPipeFeatureDataset(Dataset):
         if train.empty or validation.empty:
             raise ValueError("Train veya validation kümesi boş.")
 
-        self.scaler = self.reader.fit(sorted(train["video_id"]))
-        if not all(np.isfinite(value).all() for value in self.scaler):
-            raise ValueError("Standardizasyon parametreleri sonlu değil.")
+        if self.use_temporal_features:
+
+            train_samples = [
+                (video_id, self.LABELS[class_name])
+                for video_id, class_name in zip(
+                    train["video_id"],
+                    train["class"],
+                )
+            ]
+
+            self.scaler = TemporalFeatureScaler().fit(
+                self.reader,
+                train_samples,
+            )
+
+        else:
+            self.scaler = self.reader.fit(
+                sorted(train["video_id"])
+            )
+
+            if not all(
+                np.isfinite(value).all()
+                for value in self.scaler
+            ):
+                raise ValueError(
+                    "Standardizasyon parametreleri sonlu değil."
+                )
 
         selected = train if split == "train" else validation
         self.samples = [
@@ -86,9 +113,21 @@ class MediaPipeFeatureDataset(Dataset):
         return len(self.samples)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, int]:
+
         video_id, label = self.samples[index]
-        features = self.reader.features(video_id, self.scaler)
+
+        if self.use_temporal_features:
+            values, valid = self.reader.raw(video_id)
+            features = self.scaler.transform(values, valid)
+
+        else:
+            features = self.reader.features(
+                video_id,
+                self.scaler,
+            )
+
         features = features[::self.frame_stride]
+
         return torch.from_numpy(features), label
 
     def get_sampling_weights(self) -> torch.Tensor:
@@ -113,6 +152,7 @@ def create_mediapipe_dataloader(
     splits_csv: str | Path = "data/metadata/data_splits.csv",
     driver_balanced_sampling: bool = False,
     frame_stride: int = 1,
+    use_temporal_features: bool = False,
 ) -> DataLoader:
     dataset = MediaPipeFeatureDataset(
         split=split,
@@ -121,6 +161,7 @@ def create_mediapipe_dataloader(
         mediapipe_dir=mediapipe_dir,
         splits_csv=splits_csv,
         frame_stride=frame_stride,
+        use_temporal_features=use_temporal_features,
     )
 
     sampler = None

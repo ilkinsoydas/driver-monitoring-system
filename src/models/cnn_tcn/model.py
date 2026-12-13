@@ -26,6 +26,9 @@ class CNNTCN(nn.Module):
         elif feature_extractor == "mediapipe":
             self.cnn = None
             self.input_dim = 3
+        elif feature_extractor == "mediapipe_temporal":
+            self.cnn = None
+            self.input_dim = 9
         elif feature_extractor == "combined":
             self.cnn = None
             self.input_dim = 1283
