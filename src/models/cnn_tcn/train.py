@@ -45,6 +45,7 @@ class TrainingConfig:
     dropout: float = 0.2
     cnn_projection_dim: int = 32
     cnn_projection_dropout: float = 0.0
+    temporal_pooling: str = "last"
     
 def create_optimizer(model: nn.Module, config: TrainingConfig) -> torch.optim.Adam:
     parameters = model.parameters()
@@ -369,6 +370,7 @@ def train_fold(
         dropout=config.dropout,
         cnn_projection_dim=config.cnn_projection_dim,
         cnn_projection_dropout=config.cnn_projection_dropout,
+        temporal_pooling=config.temporal_pooling,
     ).to(device)
 
     optimizer = create_optimizer(model, config)
@@ -413,7 +415,7 @@ def train_fold(
             for block in blocks
             for conv in (block.conv1, block.conv2)
         ),
-        "temporal_selection": "last",
+        "temporal_selection": model.temporal_pooling,
         "classifier_in_features": model.classifier.in_features,
         "num_classes": model.classifier.out_features,
     }

@@ -12,10 +12,15 @@ class CNNTCN(nn.Module):
         dropout: float = 0.2,
         cnn_projection_dim: int = 32,
         cnn_projection_dropout: float = 0.0,
+        temporal_pooling: str = "last",
     ) -> None:
         super().__init__()
         if len(tcn_channels) != 5 or any(c <= 0 for c in tcn_channels):
             raise ValueError("Beş pozitif kanal değeri girilmelidir.")
+        if temporal_pooling not in {"last", "mean"}:
+            raise ValueError("Geçersiz temporal pooling yöntemi.")
+
+        self.temporal_pooling = temporal_pooling
 
         self.feature_extractor = feature_extractor
 
@@ -34,6 +39,7 @@ class CNNTCN(nn.Module):
         elif feature_extractor == "combined":
             self.cnn = None
             self.input_dim = 1283
+        
         elif feature_extractor in {
             "combined_projection",
             "combined_temporal_projection",
@@ -89,4 +95,9 @@ class CNNTCN(nn.Module):
 
         temporal = self.tcn(features)
 
-        return self.classifier(temporal[:, -1, :])
+        if self.temporal_pooling == "mean":
+            pooled = temporal.mean(dim=1)
+        else:
+            pooled = temporal[:, -1, :]
+
+        return self.classifier(pooled)
