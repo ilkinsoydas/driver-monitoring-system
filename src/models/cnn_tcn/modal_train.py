@@ -9,20 +9,22 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 REMOTE_ROOT = Path("/project")
 
 EXPERIMENT_CONFIG = {
-    "experiment_name": "exp20_frozen_cnn8_mediapipe32_tcn32_photometric_aug2",
+    "experiment_name": "exp22_optimized_tcn_trial6",
     "feature_extractor": "combined_projection",
-    "augmented_features": True,
+    "augmented_features": False,
     "cnn_projection_dim": 8,
     "cnn_projection_dropout": 0.0,
     "temporal_pooling": "last",
-    "tcn_channels": 32,
+    "tcn_channels": 64,
+    "tcn_blocks": 4,
+    "kernel_size": 3,
     "frame_stride": 2,
     "driver_balanced_sampling": True,
     "temporal_centering": False,
-    "weight_decay": 0.001,
+    "weight_decay": 0.00013359790328445562,
     "exclude_weight_norm_v_from_decay": True,
     "dropout": 0.2,
-    "learning_rate": 0.001,
+    "learning_rate": 0.0007592802893061443,
     "cnn_learning_rate": 0.0001,
     "batch_size": 16,
     "max_epochs": 50,
@@ -159,10 +161,11 @@ def train_on_modal(fold: int, experiment_config: dict):
     parameters = experiment_config.copy()
     experiment_name = parameters.pop("experiment_name")
     channels = parameters.pop("tcn_channels", 64)
+    blocks = parameters.pop("tcn_blocks", 5)
 
     config = TrainingConfig(
         project_root=REMOTE_ROOT,
-        tcn_channels=(channels,) * 5,
+        tcn_channels=(channels,) * blocks,
         **parameters,
     )
 
