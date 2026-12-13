@@ -521,3 +521,45 @@ Accuracy farkı train accuracy eksi validation accuracy. Loss farkı validation 
 - MediaPipe geçersizlik oranı sınıfa göre farklıydı. Ablasyon açık maske kanalının katkısını ölçtü. Sıfır dolgunun dolaylı sinyali ayrıştırılmadı.
 - Pooled ROC-AUC farklı fold checkpoint’lerinden gelen skorları birlikte sıralar. Fold ortalaması her fold’a eşit ağırlık verir.
 - Benchmark’lar kısa ve ısınmış batch ölçümleridir. RAM ön yükleme, worker açılışı ve cache çıkarımı tahmini epoch sürelerine dahil edilmedi. Model metrikleri tek seed’e aittir.
+
+## MediaPipe zamansal özellik araştırması
+
+Analiz 15 sürücüden 1.639 development klibini kapsadı. Fold 0–3 sırasıyla 391, 471, 358 ve 419 klip içerdi. Her klip bir kez, kendi validation fold’unda değerlendirildi. Model eğitimi yapılmadı, bağımsız test kümesi kullanılmadı ve MediaPipe cache dosyaları değişmedi.
+
+### Tanımlar ve geçersiz kareler
+
+100 karelik klipler 10 FPS olduğundan örnek aralığı 0,1 saniyedir. EAR ve MAR ham cache değerleriyle hesaplandı. `landmark_ok=false` kareleri için ölçüm tanımsızdır. Klip özetlerinde gözlemlenemeyen özellikler eksik olarak kalır.
+
+| Özellik | Kare veya olay düzeyi hesap | Klip skoru |
+| --- | --- | --- |
+| Delta EAR | ΔEAR(t) = EAR(t) − EAR(t−1). İki ardışık karenin de geçerli olması gerekir. İlk kare ve boşluktan hemen sonraki kare için tanımsızdır. | Geçerli mutlak deltaların ortalaması |
+| Delta MAR | ΔMAR(t) = MAR(t) − MAR(t−1). Delta EAR ile aynı geçerlilik kuralı. | Geçerli mutlak deltaların ortalaması |
+| Rolling EAR mean | Geriye dönük beş ardışık karenin EAR ortalaması, ΣEAR/5. Pencere 0,5 saniyelik örnekleme bloğudur ve tamamı geçerli olmalıdır. | Geçerli pencere ortalamalarının ortalaması |
+| Rolling EAR standard deviation | Aynı pencere için √(Σ(EAR − pencere ortalaması)²/5). | Geçerli pencere standart sapmalarının ortalaması |
+| EAR tabanlı PERCLOS tahmini | Geçerli karede EAR, fold eşiğinin altındaysa kare kapalı işaretlenir. | Kapalı işaretlenen geçerli kare sayısı / geçerli kare sayısı |
+| Eye closure duration | Birbirine bitişik kapalı karelerden oluşan her dizinin uzunluğu / 10. Açık veya geçersiz kare diziyi keser. Klip kenarı ve geçersiz kareyle sınırlanan diziler sansürlü işaretlenir. | En uzun gözlenen süre. Geçerli kare var ve kapanma yoksa 0. Olayların ortalama süresi ayrıca CSV’de |
+| Göz kapanma sıklığı | Yalnızca iki geçerli kare arasındaki açık→kapalı geçişler sayılır. Kesinti sonrası ve ilk karede başlangıç bilinmediği için sayılmaz. | Başlangıç sayısı × 600 / geçerli ardışık kare çifti sayısı. Payda sıfırsa tanımsız |
+
+Her fold için önce training bölümündeki normal kliplerin geçerli EAR değerlerinden sürücü başına medyan hesaplandı. Sürücü medyanlarının medyanı 0,8 ile çarpılarak tek eşik elde edildi. Fold 0–3 eşikleri sırasıyla **0,24844, 0,24844, 0,24660 ve 0,25272**. Sürücü başına medyan, farklı klip sayılarının eşik üzerindeki ağırlığını dengeler. 0,8 çarpanı sabit bir analiz tercihidir. PERCLOS burada EAR eşiği altında geçirilen gözlenebilir zaman payının tahminidir. Göz kapağı kapanma yüzdesi ölçülmedi ve kapanma etiketleriyle kalibrasyon yapılmadı.
+
+### Sınıf ve fold karşılaştırması
+
+Tek değişkenli ROC-AUC için skor yönü ilgili training bölümünde belirlendi ve validation’a sabit uygulandı. Validation’da gözlenen klipler kullanıldı. Üç normal klipte beş ardışık geçerli kare bulunmadığı için rolling özellikleri 1.636 kliple değerlendirildi. Diğer özelliklerde 1.639 klip vardı. Medyanlar dört validation bölümünün birleştirilmiş dağılımından, AUC ortalama ve örneklem standart sapması dört fold’dan hesaplandı.
+
+| Özellik | Normal medyan | Yorgun medyan | Fold 0 | Fold 1 | Fold 2 | Fold 3 | Ortalama ± SS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mutlak Delta EAR | 0,01989 | 0,02263 | 0,399 | 0,597 | 0,587 | 0,557 | 0,535 ± 0,092 |
+| Mutlak Delta MAR | 0,00291 | 0,00248 | 0,693 | 0,467 | 0,590 | 0,573 | 0,581 ± 0,093 |
+| Rolling EAR mean | 0,31498 | 0,28848 | 0,542 | 0,667 | 0,796 | 0,618 | 0,656 ± 0,107 |
+| Rolling EAR std | 0,01979 | 0,02390 | 0,423 | 0,618 | 0,622 | 0,581 | 0,561 ± 0,094 |
+| PERCLOS tahmini | %5,0 | %15,0 | 0,506 | 0,706 | 0,837 | 0,628 | 0,669 ± 0,139 |
+| En uzun kapanma | 0,2 sn | 0,5 sn | 0,518 | 0,712 | 0,828 | 0,627 | 0,672 ± 0,131 |
+| Kapanma sıklığı | 18,18/dk | 30,30/dk | 0,460 | 0,680 | 0,763 | 0,612 | 0,629 ± 0,128 |
+
+Yorgun kliplerin rolling EAR ortalaması medyanı 15 sürücünün tamamında daha düşüktü. PERCLOS ve en uzun kapanma medyanları 11 sürücüde, kapanma sıklığı sekiz sürücüde daha yüksekti. Sınıflar bir aradayken sürücü medyanları PERCLOS için %1–53, süre için 0,1–1,5 saniye ve sıklık için 6,06–54,55/dk aralığındaydı. Kapanma ölçülerinin Fold 0’da Fold 2’ye göre belirgin biçimde daha düşük ROC-AUC vermesi, sürücüler arası aktarımın değişken olduğunu gösteriyor.
+
+Birleşik validation verisinde Spearman ρ, PERCLOS ile en uzun kapanma arasında **0,94**, sıklıkla **0,85** ve rolling EAR ortalamasıyla **−0,78** oldu. Mutlak Delta EAR ile rolling EAR standart sapması arasındaki ρ **0,98** idi. Bu yüksek ilişkiler sonraki deneylerde özelliklerin benzer sinyal taşıyabileceğini düşündürüyor. Sınıf içi korelasyonlar ayrıca kaydedildi.
+
+Geçerli kare ortalaması normal kliplerde 97,46, yorgun kliplerde 99,63’tü. Böylece geçersiz kareyi kapalı saymasak da gözlenebilirlik ve pencere bütünlüğü sınıflar arasında farklı kalıyor. Toplam 7.496 kapanma dizisinin 604’ü klip sınırı veya geçersiz kare nedeniyle sansürlüydü. Süreler gözlenen alt sınırdır. 10 saniyelik kliplerden dakikaya ölçeklenen sıklık, kısa klip oynaklığı taşır. Tek eşik etrafındaki ardışık geçişler gerçek göz kırpma sayısı olarak yorumlanmamalıdır.
+
+[Histogramlar](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/histogram.svg) · [Boxplotlar](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/boxplot.svg) · [Sürücü grafikleri](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/drivers.svg) · [Zamansal profiller](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/temporal_profiles.svg) · [Spearman grafiği](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/spearman.svg) · [Klip CSV](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/validation_clips.csv) · [Fold ROC-AUC](../outputs/feature-validation/mediapipe-temporal-knjkr7fz/fold_discrimination.csv)
