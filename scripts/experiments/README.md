@@ -68,6 +68,15 @@ python -m scripts.experiments.relative_ear_thresholds
 
 Araç yalnızca kayıtlı Fold 0–1 validation olasılıklarını okur. Fold 0, Fold 1 ve birleşik 862 klip için 0,20–0,80 aralığını 0,05 adımlarla tarar. Eşit recall tablosunda %60, %70 ve %80 hedeflerinin en azına ulaşan ilk ortak TP sayısı kullanılır. Her modelde bu TP sayısını veren en yüksek eşik seçilir. Eşikler validation sonuçlarını betimler. ROC ve precision–recall grafikleri ile CSV’ler `outputs/feature-ablation/relative-ear-thresholds-*/` altında kaydedilir.
 
+Dört fold raporundaki 1.639 kayıtlı OOF skorunu taramak için:
+
+```sh
+python -m scripts.experiments.relative_ear_thresholds \
+  --oof-report outputs/feature-ablation/relative-ear-report-m0jzk_nn
+```
+
+Dört-fold modu 0,50’den 0,20’ye yedi eşiği tarar, %75–90 recall hedeflerini karşılaştırır ve confusion matrix grafikleri üretir.
+
 ## Mevcut FeatureGRU checkpoint’lerinden raporlama
 
 İki geçici ablation raporu tek araca birleştirildi. Araç [rapor eşlemelerindeki](report_cases.json) checkpoint’leri CPU’da sadece validation için çalıştırır, model fit etmez. Klip kapsamasını ve kayıtlı confusion matrix’i doğrular. Klip tahminleri, pooled metrikler, fold ortalamaları ve örneklem standart sapmaları, best/last farkları, ROC, confusion matrix, karşılaştırma ve öğrenme grafikleri yeni bir çıktı dizinine yazılır. Fold 0 raporunda tek fold olduğu için standart sapma boş bırakılır. Cihaz farkı skorların son basamaklarını etkileyebilir.
@@ -132,3 +141,19 @@ python -m src.analysis.mediapipe_temporal_features
 | İlk FeatureGRU karşılaştırma, overfitting, pooling, hidden size, dropout ve weight decay raporları | Eğitim config, checkpoint, epoch logu, OOF CSV ve grafikler | Orijinal geçici rapor scriptleri. Yukarıdaki ortak rapor aynı kaynaklardan metrikleri yeniden üretir. Eski grafik biçimleri ve Markdown üreticileri korunmadı |
 
 CSV ve raporlar sonuç kanıtıdır. Benzersiz bir kaynak kod revizyonu, tam paket kilidi ve ölçüm wrapper’ı olmadan benchmark sürelerinin aynısı denetlenemez. Çıktı migrasyon scripti bir kerelik dosya taşıma aracıdır. Taşıma eşlemesi deney çıktıları belgesinde korunuyor.
+
+## Kilitli nihai MediaPipe + FeatureGRU
+
+Aşağıdaki ilk komut arşivdeki dört checkpoint’i raporlar, best epoch medyanını en yakın tam sayıya (yarımda yukarı) yuvarlar ve tüm development verisinde tek nihai model eğitir. Sadece test aşamasını tekrar hazırlamak için mevcut final koşu yolunu kullanın. Test çalıştırıcısı tamamlanmış bir test raporunu ezmez.
+
+```sh
+python -m scripts.experiments.final_mediapipe_gru
+
+# run: İlk komutun yazdırdığı final eğitim klasörü.
+# processed_root: data/processed/sust-ddd altındaki işlenmiş videoları içeren repo kökü.
+# landmarker: Geliştirme cache manifestindeki SHA-256 ile eşleşen model dosyası.
+python -m scripts.experiments.final_mediapipe_test "$run" \
+  --processed-root "$processed_root" --landmarker "$landmarker"
+```
+
+Bu koşuda test çıkarımı için `mediapipe==1.4.0` ve `opencv-contrib-python==4.14.0.94` kullanıldı. Model dosyası [Google Face Landmarker sayfasındaki](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker) sürümlü `float16/1/face_landmarker.task` varlığıdır. İndirilen dosyanın hash’ini script development manifestine göre kontrol eder. Bağımsız test cache’i oluşturulmadan önce sekiz development klibinde geçerlilik maskeleri ve ölçüm hataları denetlenir. Development cache üzerinde yazma yapılmaz. Çıktılarda bulunan tamamlanmış test cache’i varsa aynı koşu yolunda yeniden kullanılabilir. Eşik 0,50, scaler checkpoint’te saklanan development scaler’ıdır.

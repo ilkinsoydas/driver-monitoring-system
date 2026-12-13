@@ -747,3 +747,94 @@ Accuracy farkı train accuracy eksi validation accuracy, loss farkı validation 
 Ham EAR referansı macro ve pooled ROC-AUC’de önde kaldı. Relative EAR tek başına en düşük fold ROC-AUC sapmasını verdi (0,0212). Dört kanallı model, Relative EAR’ın tek başına kullanımına göre 28 daha az yanlış negatif üretti ve yanlış pozitif sayısı aynı kaldı. Referansa göre iki ek yanlış negatif ve 29 ek yanlış pozitif üretti. Dört kanallı modelin validation loss artışı referansın 0,0256 değerinden 0,0155’e indi. Bu iyileşme pooled sınıflandırma metriklerinde bir artışa dönüşmedi. Sonuçlar tek seed ve development fold’larıyla sınırlıdır.
 
 [Fold metrikleri](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/fold_metrics.csv) · [Macro ortalama ve SS](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/fold_mean_std.csv) · [Pooled metrikler](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/pooled_metrics.csv) · [Confusion matrix grafiği](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/pooled_confusion.svg) · [ROC](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/pooled_roc.svg) · [Loss eğrileri](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/overfitting_loss.svg) · [Accuracy eğrileri](../outputs/feature-ablation/relative-ear-report-m0jzk_nn/overfitting_accuracy.svg)
+
+### Relative EAR dört fold OOF eşik analizi
+
+Dört fold raporunda mevcut checkpoint’lerden üretilmiş 1.639 OOF validation skoru kullanıldı. Üç modelin video kimlikleri, fold ve gerçek etiketleri eşleşti. 776 yorgun, 863 normal klip vardı. Yorgunluk olasılığı eşiğe eşit veya büyükse tahmin yorgun kabul edildi. Confusion matrix satırları gerçek, sütunları tahmin edilen sınıfı gösterir. Sıra normal ve yorgundur.
+
+| Model | Eşik | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Ham EAR | 0,50 | 0,6943 | 0,6961 | 0,6289 | 0,7532 | 0,6608 | 0,6910 | `[[650, 213], [288, 488]]` |
+| Ham EAR | 0,45 | 0,6925 | 0,6692 | 0,6933 | 0,6918 | 0,6810 | 0,6925 | `[[597, 266], [238, 538]]` |
+| Ham EAR | 0,40 | 0,6705 | 0,6302 | 0,7358 | 0,6118 | 0,6790 | 0,6738 | `[[528, 335], [205, 571]]` |
+| Ham EAR | 0,35 | 0,6498 | 0,5994 | 0,7848 | 0,5284 | 0,6797 | 0,6566 | `[[456, 407], [167, 609]]` |
+| Ham EAR | 0,30 | 0,6199 | 0,5676 | 0,8273 | 0,4334 | 0,6733 | 0,6303 | `[[374, 489], [134, 642]]` |
+| Ham EAR | 0,25 | 0,5741 | 0,5297 | 0,8969 | 0,2839 | 0,6660 | 0,5904 | `[[245, 618], [80, 696]]` |
+| Ham EAR | 0,20 | 0,5412 | 0,5084 | 0,9407 | 0,1819 | 0,6600 | 0,5613 | `[[157, 706], [46, 730]]` |
+| Relative EAR | 0,50 | 0,6583 | 0,6543 | 0,5902 | 0,7196 | 0,6206 | 0,6549 | `[[621, 242], [318, 458]]` |
+| Relative EAR | 0,45 | 0,6595 | 0,6373 | 0,6521 | 0,6663 | 0,6446 | 0,6592 | `[[575, 288], [270, 506]]` |
+| Relative EAR | 0,40 | 0,6583 | 0,6182 | 0,7281 | 0,5956 | 0,6686 | 0,6618 | `[[514, 349], [211, 565]]` |
+| Relative EAR | 0,35 | 0,6290 | 0,5778 | 0,8041 | 0,4716 | 0,6724 | 0,6379 | `[[407, 456], [152, 624]]` |
+| Relative EAR | 0,30 | 0,5869 | 0,5396 | 0,8698 | 0,3326 | 0,6660 | 0,6012 | `[[287, 576], [101, 675]]` |
+| Relative EAR | 0,25 | 0,5485 | 0,5128 | 0,9291 | 0,2063 | 0,6609 | 0,5677 | `[[178, 685], [55, 721]]` |
+| Relative EAR | 0,20 | 0,5107 | 0,4915 | 0,9691 | 0,0985 | 0,6522 | 0,5338 | `[[85, 778], [24, 752]]` |
+| Ham EAR + Relative EAR | 0,50 | 0,6754 | 0,6676 | 0,6263 | 0,7196 | 0,6463 | 0,6729 | `[[621, 242], [290, 486]]` |
+| Ham EAR + Relative EAR | 0,45 | 0,6760 | 0,6467 | 0,6959 | 0,6582 | 0,6704 | 0,6770 | `[[568, 295], [236, 540]]` |
+| Ham EAR + Relative EAR | 0,40 | 0,6528 | 0,6079 | 0,7513 | 0,5643 | 0,6720 | 0,6578 | `[[487, 376], [193, 583]]` |
+| Ham EAR + Relative EAR | 0,35 | 0,6284 | 0,5775 | 0,8015 | 0,4728 | 0,6713 | 0,6372 | `[[408, 455], [154, 622]]` |
+| Ham EAR + Relative EAR | 0,30 | 0,5937 | 0,5453 | 0,8531 | 0,3604 | 0,6653 | 0,6067 | `[[311, 552], [114, 662]]` |
+| Ham EAR + Relative EAR | 0,25 | 0,5473 | 0,5124 | 0,9059 | 0,2248 | 0,6546 | 0,5654 | `[[194, 669], [73, 703]]` |
+| Ham EAR + Relative EAR | 0,20 | 0,5058 | 0,4889 | 0,9652 | 0,0927 | 0,6490 | 0,5290 | `[[80, 783], [27, 749]]` |
+
+Eşit recall için her hedefe ulaşan ilk ortak doğru pozitif sayısı kullanıldı. Bu sayı için her modelde en az yanlış pozitifi veren eşik seçildi. Eşikler kaydedilmiş OOF skorları üzerindeki çalışma noktalarıdır ve aşağıdaki karşılaştırmada tarama aralığındaki adımlarla sınırlı değildir.
+
+| Recall hedefi | Gerçekleşen recall | Yanlış negatif (her model) | FP Ham EAR | FP Relative EAR | FP Ham EAR + Relative EAR |
+| --- | --- | --- | --- | --- | --- |
+| %75 | %75,00 | 194 | 353 | 373 | 375 |
+| %80 | %80,03 | 155 | 427 | 447 | 453 |
+| %85 | %85,05 | 116 | 554 | 544 | 549 |
+| %90 | %90,08 | 77 | 621 | 647 | 664 |
+
+Ham EAR, %75, %80 ve %90 recall hedeflerinde en az yanlış pozitifi verdi. %85 hedefinde Relative EAR, aynı 116 yanlış negatif karşılığında ham EAR’dan 10 daha az yanlış pozitif üretti. Sabit 0,45 eşiği, Ham EAR için 0,50’ye göre 50 daha az yanlış negatif ve 53 ek yanlış pozitif verdi. Bu tarama geliştirme skorlarını betimler. Bağımsız test ve yeniden eğitim yapılmadı.
+
+[Tüm eşik metrikleri](../outputs/feature-ablation/relative-ear-thresholds-gvzix7yy/threshold_sweep.csv) · [Eşit recall metrikleri](../outputs/feature-ablation/relative-ear-thresholds-gvzix7yy/matched_recall.csv) · [Eşik confusion matrix grafikleri](../outputs/feature-ablation/relative-ear-thresholds-gvzix7yy/threshold_confusion.svg) · [Eşit recall confusion matrix grafikleri](../outputs/feature-ablation/relative-ear-thresholds-gvzix7yy/matched_recall_confusion.svg) · [ROC](../outputs/feature-ablation/relative-ear-thresholds-gvzix7yy/roc.svg) · [Precision–recall](../outputs/feature-ablation/relative-ear-thresholds-gvzix7yy/precision_recall.svg)
+
+## Kilitli nihai MediaPipe + GRU + Attention modeli
+
+Nihai konfigürasyon ham EAR + MAR + `landmark_ok`, hidden size 32, attention size 64 ve 5.794 öğrenilebilir parametre kullandı. Dropout 0, AdamW weight decay 0,01, learning rate 0,001, batch size 16, seed 42 ve 0 worker korundu. Karar eşiği önceden 0,50 olarak sabitlendi. Referans fold’ları yeniden eğitilmedi. CrossEntropyLoss klip başına ortalamadır. Pozitif sınıf yorgunluk. Confusion matrix satırları gerçek sınıf, sütunları tahmin ve her iki eksenin sırası normal, yorgun.
+
+### Arşiv checkpoint’lerinin dört fold değerlendirmesi
+
+Her fold’un minimum validation loss checkpoint’i training ve validation verisi üzerinde inference modunda değerlendirildi. Training satırları ilgili checkpoint’in sabit ağırlıklarla ölçülen training kümesi performansıdır. Epoch eğrilerindeki training değerleri optimizer güncellemeleri sırasında kayıtlıdır. Validation loss orijinal checkpoint kaydından alındı. Macro ortalamada her fold eşit ağırlıkta, standart sapma örneklem standart sapmasıdır. Training fold’ları örtüştüğü için training pooled metriği hesaplanmadı.
+
+| Fold | Küme | Klip | En iyi epoch | Loss | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | train | 1248 | 28 | 0,5552 | 0,7204 | 0,7422 | 0,6134 | 0,8138 | 0,6717 | 0,7136 | 0,7830 | `[[542, 124], [225, 357]]` |
+| 0 | validation | 391 | 28 | 0,6628 | 0,6547 | 0,6513 | 0,6546 | 0,6548 | 0,6530 | 0,6547 | 0,6751 | `[[129, 68], [67, 127]]` |
+| 1 | train | 1168 | 12 | 0,5960 | 0,6781 | 0,7618 | 0,4675 | 0,8681 | 0,5794 | 0,6678 | 0,7575 | `[[533, 81], [295, 259]]` |
+| 1 | validation | 471 | 12 | 0,6511 | 0,6794 | 0,6636 | 0,6486 | 0,7068 | 0,6560 | 0,6777 | 0,7069 | `[[176, 73], [78, 144]]` |
+| 2 | train | 1281 | 12 | 0,6058 | 0,6807 | 0,6398 | 0,7363 | 0,6313 | 0,6847 | 0,6838 | 0,7380 | `[[428, 250], [159, 444]]` |
+| 2 | validation | 358 | 12 | 0,5488 | 0,7570 | 0,7829 | 0,6879 | 0,8216 | 0,7323 | 0,7547 | 0,8043 | `[[152, 33], [54, 119]]` |
+| 3 | train | 1220 | 13 | 0,5782 | 0,7115 | 0,6914 | 0,7267 | 0,6973 | 0,7086 | 0,7120 | 0,7679 | `[[440, 191], [161, 428]]` |
+| 3 | validation | 419 | 13 | 0,6280 | 0,6945 | 0,7153 | 0,5241 | 0,8319 | 0,6049 | 0,6780 | 0,6950 | `[[193, 39], [89, 98]]` |
+
+| Metrik | Train macro ort. ± SS | Validation macro ort. ± SS |
+| --- | --- | --- |
+| Loss | 0,5838 ± 0,0222 | 0,6227 ± 0,0513 |
+| Accuracy | 0,6977 ± 0,0214 | 0,6964 ± 0,0436 |
+| Precision | 0,7088 ± 0,0547 | 0,7033 ± 0,0599 |
+| Recall | 0,6360 ± 0,1254 | 0,6288 ± 0,0719 |
+| Specificity | 0,7526 ± 0,1078 | 0,7538 ± 0,0870 |
+| F1 | 0,6611 ± 0,0566 | 0,6616 ± 0,0526 |
+| Balanced accuracy | 0,6943 ± 0,0223 | 0,6913 ± 0,0437 |
+| ROC-AUC | 0,7616 ± 0,0189 | 0,7203 ± 0,0575 |
+
+### Sabit final eğitimi ve bağımsız test
+
+Fold 0–3 best epoch değerleri 28, 12, 12, 13. Medyan 12,5; yarım değer yukarı yuvarlanarak **13 epoch** seçildi. MPS üzerinde tüm 1.639 development klibiyle sıfırdan, validation ve early stopping olmadan eğitildi. Son epoch ağırlıkları saklandı. Standardizasyonun EAR ve MAR ortalama ve standart sapmaları yalnızca geçerli development karelerinden öğrenildi. Geçersiz kareler `[0,0,0]` olarak temsil edildi. Testte bu scaler ve eşik aynen uygulandı. Test sonucu model seçimine girmedi.
+
+| Değerlendirme | Klip | Loss | Accuracy | Precision | Recall | Specificity | F1 | Balanced accuracy | ROC-AUC | Confusion matrix |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Validation pooled OOF | 1639 | 0,6257 | 0,6943 | 0,6961 | 0,6289 | 0,7532 | 0,6608 | 0,6910 | 0,7193 | `[[650, 213], [288, 488]]` |
+| Final development (eğitim içi) | 1639 | 0,5868 | 0,7047 | 0,7062 | 0,6443 | 0,7590 | 0,6739 | 0,7017 | 0,7556 | `[[655, 208], [276, 500]]` |
+| Bağımsız test | 418 | 0,5311 | 0,7488 | 0,8067 | 0,6142 | 0,8688 | 0,6974 | 0,7415 | 0,8298 | `[[192, 29], [76, 121]]` |
+
+Final eğitiminin batch fazları toplamı 35.63 saniye. Development ve testte sırasıyla 15 ve 4 sürücü vardı. Metadata kontrolü sürücü ve çekim gruplarının fold ve split sınırlarını geçmediğini doğruladı. 418 uygun test videosunun işlenmiş kaynak hash’leri development cache’indeki hash’lerle kesişmedi. Test metadata’sındaki kalite nedeniyle önceden elenmiş tek klip değerlendirmeye alınmadı.
+
+### MediaPipe test cache doğrulaması
+
+İşlenmiş videolar ayrı yerel checkout’tan okundu. Bu checkout’taki 1.639 development videosunun SHA-256 değerleri cache indeksiyle eşleşti. Test özellikleri mevcut development manifestinin tarifine göre çıkarıldı. MediaPipe 1.4.0 ve Face Landmarker modelinin SHA-256 değeri manifestle eşleşti. Her klip için yeni tek yüzlü VIDEO tracker, 100 kare ve 100 ms zaman adımı; EAR/MAR için aynı piksel XY landmark oranları kullanıldı. Test çıktıları ayrı cache’e yazıldı.
+
+Özgün extraction wrapper’ı mevcut değildi. Bu nedenle yeniden kurulan çıkarımı önce her fold ve sınıftan bir development klibinde doğruladık. 800 karede geçerlilik maskesi birebir eşleşti. Ölçümlerde sayısal farklar vardı. Klip ve kanal bazında en büyük standardize MAE **0,0667** (training fold standart sapması biriminde), en büyük ham kare hataları EAR için **0,05325**, MAR için **0,04516** idi. Kullanılan OpenCV sürümü 4.14.0. Bu kontrol sayısal olarak birebir üretim kanıtı sağlamaz. Validation ve test ayrıca farklı sürücüleri ve checkpoint eğitim kapsamlarını temsil eder.
+
+[Fold tablosu](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/fold_metrics.csv) · [Macro tablo](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/cv_macro.csv) · [Checkpoint](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/final.pt) · [Normalizasyon](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/normalization.json) · [Konfigürasyon](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/config.json) · [OOF tahminleri](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/oof_predictions.csv) · [Test tahminleri](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/test_predictions.csv) · [Fold loss grafikleri](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/overfitting_loss.svg) · [Fold accuracy grafikleri](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/overfitting_accuracy.svg) · [Fold train confusion matrix](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/cv_training/pooled_confusion.svg) · [Fold validation confusion matrix](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/pooled_confusion.svg) · [Fold ROC](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/cv_validation_roc.svg) · [Fold precision–recall](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/cv_validation_precision_recall.svg) · [Final öğrenme eğrisi](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/final_learning_curve.svg) · [Validation–test ROC](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/validation_test_roc.svg) · [Validation–test precision–recall](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/validation_test_precision_recall.svg) · [Validation–test confusion matrix](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/validation_test/pooled_confusion.svg) · [Validation–test metrik grafiği](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/validation_test/pooled_comparison.svg) · [Çıkarım doğrulaması](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/extraction_parity.csv) · [Sürücü ayrımı](../outputs/featuregru-comparisons/final-mediapipe-gru-s3ardd55/split_audit.json)
