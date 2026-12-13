@@ -115,5 +115,18 @@
     "rolling-ear-mean-perclos": [
       "feature-ablation/featuregru-temporal-MqanoFlC/featuregru-attention-mediapipe-rolling-ear-mean-perclos-cv-20261213-172019-_e3m5m_2"
     ]
+  },
+  "relative-ear": {
+    "raw-ear": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "relative-ear": [
+      "feature-ablation/featuregru-relative-ear-ecyxb4s1/featuregru-attention-mediapipe-relative-ear-cv-20261213-184625-meca70nk",
+      "feature-ablation/relative-ear-completion-bG9W08tK/replacement/featuregru-relative-ear-f988ty9c/featuregru-attention-mediapipe-relative-ear-cv-20261213-185828-qzsyfouf"
+    ],
+    "raw-and-relative-ear": [
+      "feature-ablation/featuregru-relative-ear-dp_s5lu9/featuregru-attention-mediapipe-append-relative-ear-cv-20261213-185151-s01t2_t3",
+      "feature-ablation/relative-ear-completion-bG9W08tK/appended/featuregru-relative-ear-bj9bv0by/featuregru-attention-mediapipe-append-relative-ear-cv-20261213-190122-4hpcbedf"
+    ]
   }
 }

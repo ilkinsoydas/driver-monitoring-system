@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.experiments.replay_training import CATALOG, OPTIONS, command
+from scripts.experiments.replay_training import BOOLEAN_OPTIONS, CATALOG, OPTIONS, command
 from src.training.train import parse_args
 
 
@@ -15,7 +15,8 @@ class ExperimentReplayTests(unittest.TestCase):
                 with patch("sys.argv", cli[3:]):
                     args = parse_args()
                 self.assertEqual(args.fold, run["folds"])
-                self.assertEqual(args.augment, run["augment"])
+                for option in BOOLEAN_OPTIONS:
+                    self.assertEqual(getattr(args, option), run.get(option, False))
                 self.assertEqual(args.output_root, Path("output path"))
                 for option in OPTIONS:
                     if option in run:

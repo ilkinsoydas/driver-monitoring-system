@@ -68,12 +68,23 @@ def read_landmarks(sample: FeatureSample) -> tuple[np.ndarray, np.ndarray]:
     return values, valid
 
 
+def relative_ear_measurements(values: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Replace valid EAR with EAR / P90, preserving MAR and missing observations."""
+    relative = values.copy()
+    if valid.any():
+        ear = values[valid, 0]
+        reference = np.percentile(ear, 90)
+        relative[valid, 0] = ear / (reference if reference > 1e-8 else 1.0)
+    return relative
+
+
 class FeatureDataset(Dataset[tuple[Tensor, int]]):
     """Return [100, feature_dim] tensors and labels for one development fold."""
 
     def __init__(
         self, split: str, fold: int, mode: str, *, project_root: str | Path = ".",
         mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES, temporal_features: tuple[str, ...] = (),
+        relative_ear: bool = False, append_relative_ear: bool = False,
     ) -> None:
         if split not in ("train", "validation") or fold not in range(4) or mode not in FEATURE_DIMS:
             raise ValueError("Expected train/validation, fold 0–3, and a supported feature mode")
@@ -87,13 +98,20 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             name not in TEMPORAL_FEATURES for name in temporal_features
         ):
             raise ValueError("Expected unique supported temporal features")
+        if relative_ear and append_relative_ear:
+            raise ValueError("Choose whether to replace or append Relative EAR")
+        if (relative_ear or append_relative_ear) and (mode != "mediapipe" or mediapipe_features != DEFAULT_MEDIAPIPE_FEATURES
+                             or temporal_features):
+            raise ValueError("Relative EAR requires the three-channel MediaPipe reference")
+        self.relative_ear = relative_ear
+        self.append_relative_ear = append_relative_ear
         self.temporal_columns = tuple(TEMPORAL_FEATURES.index(name) for name in temporal_features)
         self.ear_threshold = None
         self.temporal_scaler = None
         self.mode = mode
         self.mediapipe_columns = MEDIAPIPE_FEATURE_COLUMNS[mediapipe_features]
         self.feature_dim = len(self.mediapipe_columns) if mode == "mediapipe" else FEATURE_DIMS[mode]
-        self.feature_dim += len(self.temporal_columns)
+        self.feature_dim += len(self.temporal_columns) + int(append_relative_ear)
         root = Path(project_root).resolve()
         metadata = root / "data/metadata"
         splits = read_index(metadata / "data_splits.csv", "göreli dosya yolu", ";")
@@ -173,7 +191,8 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             for sample in samples:
                 if sample.fold != fold:
                     values, valid = read_landmarks(sample)
-                    valid_training.append(values[valid])
+                    measurements = self._landmark_measurements(values, valid)
+                    valid_training.append(measurements[valid])
                     if self.temporal_columns:
                         temporal_training.append((sample, values, valid))
             if not valid_training or not sum(len(values) for values in valid_training):
@@ -196,6 +215,14 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
                 self.temporal_scaler = np.nanmean(features, axis=0), np.where(temporal_std > 0, temporal_std, 1)
 
 
+    def _landmark_measurements(self, values: np.ndarray, valid: np.ndarray) -> np.ndarray:
+        if self.append_relative_ear:
+            relative = relative_ear_measurements(values, valid)
+            return np.column_stack((values[:, 0], relative[:, 0], values[:, 1]))
+        if self.relative_ear:
+            return relative_ear_measurements(values, valid)
+        return values
+
     def __len__(self) -> int:
         return len(self.samples)
 
@@ -209,14 +236,15 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             chunks.append(features)
         if sample.mediapipe is not None:
             values, valid = read_landmarks(sample)
+            measurements = self._landmark_measurements(values, valid)
             mean, std = self.scaler
             # Invalid measurements stay at zero in standardized space, even without the mask.
-            features = np.zeros((100, 3), dtype=np.float32)
-            features[valid, :2] = (values[valid] - mean) / std
-            features[:, 2] = valid
+            features = np.zeros((100, measurements.shape[1] + 1), dtype=np.float32)
+            features[valid, :-1] = (measurements[valid] - mean) / std
+            features[:, -1] = valid
             if not np.isfinite(features).all():
                 raise ValueError(f"Non-finite MediaPipe features: {sample.video_id}")
-            if len(self.mediapipe_columns) != features.shape[1]:
+            if not self.append_relative_ear and len(self.mediapipe_columns) != features.shape[1]:
                 features = features[:, self.mediapipe_columns]
             chunks.append(features)
             if self.temporal_columns:
@@ -230,9 +258,11 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
 
 def create_feature_dataloader(
     split: str, fold: int, *, mode: str, batch_size: int = 2, num_workers: int = 0,
-    project_root: str | Path = ".", mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES, temporal_features: tuple[str, ...] = (),
+    project_root: str | Path = ".", mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
+    temporal_features: tuple[str, ...] = (), relative_ear: bool = False, append_relative_ear: bool = False,
 ) -> DataLoader:
     dataset = FeatureDataset(
-        split, fold, mode, project_root=project_root, mediapipe_features=mediapipe_features, temporal_features=temporal_features,
+        split, fold, mode, project_root=project_root, mediapipe_features=mediapipe_features,
+        temporal_features=temporal_features, relative_ear=relative_ear, append_relative_ear=append_relative_ear,
     )
     return DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, shuffle=split == "train")

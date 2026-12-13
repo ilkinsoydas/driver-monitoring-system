@@ -40,6 +40,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model", choices=("cnngru", "featuregru"), default="cnngru")
     parser.add_argument("--feature-mode", choices=FEATURE_DIMS)
     parser.add_argument("--mediapipe-features", choices=MEDIAPIPE_FEATURE_COLUMNS)
+    ear_options = parser.add_mutually_exclusive_group()
+    ear_options.add_argument("--relative-ear", action="store_true", help="Replace EAR by valid clip EAR / P90")
+    ear_options.add_argument("--append-relative-ear", action="store_true",
+                             help="Insert Relative EAR after raw EAR")
     parser.add_argument("--temporal-features", choices=TEMPORAL_FEATURES, nargs="+", default=[])
     parser.add_argument("--fold", type=int, choices=range(4), nargs="+", default=list(range(4)))
     parser.add_argument("--epochs", type=positive_int, default=30)
@@ -80,6 +84,10 @@ def parse_args() -> argparse.Namespace:
             parser.error("--temporal-features requires the three-channel MediaPipe reference")
         if len(set(args.temporal_features)) != len(args.temporal_features):
             parser.error("--temporal-features must be unique")
+    if (args.relative_ear or args.append_relative_ear) and (args.feature_mode != "mediapipe"
+                              or args.mediapipe_features != DEFAULT_MEDIAPIPE_FEATURES
+                              or args.temporal_features):
+        parser.error("Relative EAR requires the three-channel MediaPipe reference")
     if len(set(args.fold)) != len(args.fold):
         parser.error("folds must be unique")
     if args.num_workers < 0:
@@ -142,6 +150,8 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
     if args.model == "featuregru":
         if args.mediapipe_features is not None:
             loader_options["mediapipe_features"] = args.mediapipe_features
+        loader_options["relative_ear"] = args.relative_ear
+        loader_options["append_relative_ear"] = args.append_relative_ear
         loader_options["temporal_features"] = tuple(args.temporal_features)
         train = create_feature_dataloader("train", mode=args.feature_mode, **loader_options)
         validation = create_feature_dataloader("validation", mode=args.feature_mode, **loader_options)
@@ -225,6 +235,8 @@ def run_fold(args: argparse.Namespace, fold: int, device: torch.device, director
                         "feature_mode": args.feature_mode,
                         "mediapipe_features": args.mediapipe_features,
                         "temporal_features": args.temporal_features,
+                        "relative_ear": args.relative_ear,
+                        "append_relative_ear": args.append_relative_ear,
                         "dropout": args.dropout,
                         "weight_decay": args.weight_decay,
                         "model_state_dict": model.state_dict()}, temporary)
@@ -275,7 +287,8 @@ def main() -> None:
     check_split_metadata(Path(args.project_root) / "data/metadata/data_splits.csv")
     output = training_output_root(
         Path(args.project_root), args.model,
-        ablation=args.mediapipe_features not in (None, DEFAULT_MEDIAPIPE_FEATURES),
+        ablation=(args.relative_ear or args.append_relative_ear
+                  or args.mediapipe_features not in (None, DEFAULT_MEDIAPIPE_FEATURES)),
         output_root=args.output_root, category=args.output_category,
     )
     args.output_root = str(output)
@@ -287,6 +300,10 @@ def main() -> None:
         model_name += f"-{args.feature_mode}"
     if args.mediapipe_features not in (None, DEFAULT_MEDIAPIPE_FEATURES):
         model_name += f"-{args.mediapipe_features}"
+    if args.relative_ear:
+        model_name += "-relative-ear"
+    if args.append_relative_ear:
+        model_name += "-append-relative-ear"
     if args.temporal_features:
         model_name += "-" + "-".join(args.temporal_features)
     if args.dropout:

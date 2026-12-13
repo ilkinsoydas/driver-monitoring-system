@@ -11,7 +11,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from src.data.feature_dataset import FEATURE_DIMS, FeatureDataset
+from src.data.feature_dataset import FEATURE_DIMS, FeatureDataset, relative_ear_measurements
 from src.models.feature_gru import FeatureGRU
 from src.training.train import parse_args
 
@@ -103,6 +103,44 @@ class FeatureDatasetTests(unittest.TestCase):
                 self.assertTrue(all(
                     p.grad is not None and torch.isfinite(p.grad).all() for p in model.parameters()
                 ))
+
+    def test_relative_ear_uses_only_valid_p90_and_keeps_missing_values(self) -> None:
+        values = np.array([[1., 3.], [3., 7.], [np.nan, np.nan]])
+        valid = np.array([True, True, False])
+        result = relative_ear_measurements(values, valid)
+        np.testing.assert_allclose(result[:, 0], [1 / 2.8, 3 / 2.8, np.nan])
+        np.testing.assert_array_equal(result[:, 1], values[:, 1])
+        np.testing.assert_array_equal(values[:, 0], [1., 3., np.nan])
+        for edge in (np.array([[0., 1.]]), np.array([[np.nan, np.nan]])):
+            np.testing.assert_array_equal(relative_ear_measurements(edge, np.isfinite(edge[:, 0])), edge)
+
+    def test_relative_ear_fits_scaler_on_training_and_preserves_reference_channels(self) -> None:
+        options = {"project_root": self.root, "relative_ear": True}
+        train = FeatureDataset("train", 1, "mediapipe", **options)
+        validation = FeatureDataset("validation", 1, "mediapipe", **options)
+        reference = FeatureDataset("validation", 1, "mediapipe", project_root=self.root)
+        np.testing.assert_array_equal(train.scaler[0], [1., 3.])
+        np.testing.assert_array_equal(validation.scaler[0], train.scaler[0])
+        features, label = validation[0]
+        torch.testing.assert_close(features[:, 1:], reference[0][0][:, 1:])
+        torch.testing.assert_close(features[:, 0], torch.zeros(100))
+        self.assertEqual(label, reference[0][1])
+
+    def test_appended_relative_ear_preserves_raw_channels_and_order(self) -> None:
+        options = {"project_root": self.root}
+        raw = FeatureDataset("validation", 1, "mediapipe", **options)
+        relative = FeatureDataset("validation", 1, "mediapipe", relative_ear=True, **options)
+        appended = FeatureDataset("validation", 1, "mediapipe", append_relative_ear=True, **options)
+        features, label = appended[0]
+        self.assertEqual(features.shape, (100, 4))
+        self.assertEqual(appended.feature_dim, 4)
+        self.assertEqual(label, raw[0][1])
+        torch.testing.assert_close(features[:, (0, 2, 3)], raw[0][0], rtol=0, atol=0)
+        torch.testing.assert_close(features[:, 1], relative[0][0][:, 0], rtol=0, atol=0)
+        torch.testing.assert_close(features[-1], torch.zeros(4))
+        np.testing.assert_array_equal(appended.scaler[0], [2., 1., 3.])
+        with self.assertRaisesRegex(ValueError, "replace or append"):
+            FeatureDataset("validation", 1, "mediapipe", relative_ear=True, append_relative_ear=True, **options)
 
     def test_temporal_features_use_only_training_fold_calibration(self) -> None:
         options = {"project_root": self.root,

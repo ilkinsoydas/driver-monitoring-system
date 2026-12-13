@@ -40,6 +40,8 @@ def evaluate_fold(root: Path, directory: Path, case: str) -> tuple[list[dict], d
         "validation", fold, mode=config["feature_mode"], batch_size=config["batch_size"],
         project_root=root, mediapipe_features=config.get("mediapipe_features") or DEFAULT_MEDIAPIPE_FEATURES,
         temporal_features=tuple(config.get("temporal_features", ())),
+        relative_ear=config.get("relative_ear", False),
+        append_relative_ear=config.get("append_relative_ear", False),
     )
     checkpoint = torch.load(directory / "best.pt", map_location="cpu", weights_only=True)
     if int(best["epoch"]) != checkpoint["epoch"] or checkpoint["epoch"] != summary["best_epoch"]:
@@ -171,6 +173,7 @@ def main() -> None:
     category = {
         "fold0-feature-modes": "featuregru-comparisons", "feature-modes": "featuregru-comparisons",
         "feature-ablation": "feature-ablation", "temporal-features": "feature-ablation",
+        "relative-ear": "feature-ablation",
     }.get(args.family, "hyperparameter-optimization")
     parent = args.output_root or root / "outputs" / category
     parent.mkdir(parents=True, exist_ok=True)

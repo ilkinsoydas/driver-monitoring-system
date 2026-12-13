@@ -15,6 +15,8 @@ OPTIONS = (
     "seed", "num_workers", "patience", "max_batches",
 )
 
+BOOLEAN_OPTIONS = ("augment", "relative_ear", "append_relative_ear")
+
 
 def command(run: dict, output: Path) -> list[str]:
     args = [sys.executable, "-u", "-m", "src.training.train", "--fold", *map(str, run["folds"])]
@@ -23,8 +25,9 @@ def command(run: dict, output: Path) -> list[str]:
         if value is not None and value != []:
             values = value if isinstance(value, list) else [value]
             args.extend(["--" + key.replace("_", "-"), *map(str, values)])
-    if run["augment"]:
-        args.append("--augment")
+    for key in BOOLEAN_OPTIONS:
+        if run.get(key, False):
+            args.append("--" + key.replace("_", "-"))
     args.extend(["--output-root", str(output)])
     return args
 
