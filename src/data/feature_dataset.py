@@ -17,6 +17,7 @@ from torch.utils.data import DataLoader, Dataset
 
 from .mediapipe_temporal import TEMPORAL_FEATURES, closure_threshold, temporal_channels
 
+DEFAULT_MANIFEST = "data/metadata/efficientnet_b0_features.csv"
 FEATURE_DIMS = {"mediapipe": 3, "efficientnet": 1280, "fusion": 1283}
 DEFAULT_MEDIAPIPE_FEATURES = "ear-mar-landmark-ok"
 MEDIAPIPE_FEATURE_COLUMNS = {
@@ -79,13 +80,31 @@ def relative_ear_measurements(values: np.ndarray, valid: np.ndarray) -> np.ndarr
 
 
 class FeatureDataset(Dataset[tuple[Tensor, int]]):
-    """Return [100, feature_dim] tensors and labels for one development fold."""
+    """Use the EfficientNet manifest when mode is omitted, or indexed GRU caches otherwise."""
+
+    LABELS = LABELS
 
     def __init__(
-        self, split: str, fold: int, mode: str, *, project_root: str | Path = ".",
+        self, split: str, fold: int, *args: str | Path,
+        mode: str | None = None, project_root: str | Path = ".", manifest_path: str | Path = DEFAULT_MANIFEST,
         mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES, temporal_features: tuple[str, ...] = (),
         relative_ear: bool = False, append_relative_ear: bool = False,
     ) -> None:
+        # The third positional argument was mode for GRU and project_root for the manifest.
+        if args:
+            if len(args) == 1 and args[0] in FEATURE_DIMS and mode is None:
+                mode = args[0]
+            elif len(args) <= 2 and mode is None and project_root == ".":
+                project_root = args[0]
+                if len(args) == 2:
+                    manifest_path = args[1]
+            else:
+                raise TypeError("Conflicting dataset arguments")
+        if mode is None:
+            self.mode = None
+            self.feature_dim = FEATURE_DIMS["efficientnet"]
+            self._init_manifest(split, fold, project_root, manifest_path)
+            return
         if split not in ("train", "validation") or fold not in range(4) or mode not in FEATURE_DIMS:
             raise ValueError("Expected train/validation, fold 0–3, and a supported feature mode")
         if mediapipe_features not in MEDIAPIPE_FEATURE_COLUMNS:
@@ -223,10 +242,80 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             return relative_ear_measurements(values, valid)
         return values
 
+    def _init_manifest(
+        self,
+        split: str,
+        fold: int,
+        project_root: str | Path,
+        manifest_path: str | Path,
+    ) -> None:
+        import pandas as pd
+
+        if split not in {"train", "validation"}:
+            raise ValueError("split, 'train' veya 'validation' olmalı.")
+        if fold not in range(4):
+            raise ValueError("fold, 0–3 arasında olmalı.")
+
+        self.root = Path(project_root).resolve()
+        manifest = pd.read_csv(
+            self.root / manifest_path, sep=";", encoding="utf-8-sig"
+        )
+
+        required = {"video_path", "feature_path", "class", "fold", "split"}
+        if not required.issubset(manifest.columns):
+            raise ValueError("Manifestte gerekli sütunlar eksik.")
+
+        development = manifest.loc[manifest["split"] == "train_val"].copy()
+
+        if development["video_path"].isna().any() or development["video_path"].duplicated().any():
+            raise ValueError("Eksik veya tekrarlanan video yolu.")
+        if not development["fold"].isin(range(4)).all():
+            raise ValueError("Manifestte geçersiz fold değeri.")
+
+        mask = development["fold"].eq(fold)
+        selected = development.loc[mask if split == "validation" else ~mask]
+
+        if selected.empty:
+            raise ValueError("Seçilen ayrımda örnek bulunamadı.")
+
+        self.samples = []
+        for row in selected.itertuples(index=False, name=None):
+            record = dict(zip(selected.columns, row))
+            feature_path = record["feature_path"]
+            label = record["class"]
+
+            if not isinstance(feature_path, str) or not feature_path.strip():
+                raise ValueError("Geçersiz özellik dosyası yolu.")
+            if label not in self.LABELS:
+                raise ValueError(f"Bilinmeyen sınıf: {label}")
+
+            path = (self.root / feature_path).resolve()
+            if path.suffix != ".npy":
+                raise ValueError(f"NPY dosyası bekleniyor: {path}")
+            if not path.is_file():
+                raise FileNotFoundError(path)
+
+            self.samples.append((path, self.LABELS[label]))
+
     def __len__(self) -> int:
         return len(self.samples)
 
+    def _manifest_item(self, index: int) -> tuple[torch.Tensor, int]:
+        path, label = self.samples[index]
+        features = np.load(path, allow_pickle=False)
+
+        if features.shape != (100, 1280):
+            raise ValueError(f"Geçersiz özellik boyutu {features.shape}: {path}")
+        if features.dtype != np.float32:
+            raise ValueError(f"float32 bekleniyor, gelen {features.dtype}: {path}")
+        if not np.isfinite(features).all():
+            raise ValueError(f"NaN veya Inf içeren özellikler: {path}")
+
+        return torch.from_numpy(features), label
+
     def __getitem__(self, index: int) -> tuple[Tensor, int]:
+        if self.mode is None:
+            return self._manifest_item(index)
         sample = self.samples[index]
         chunks = []
         if sample.efficientnet is not None:
@@ -257,12 +346,16 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
 
 
 def create_feature_dataloader(
-    split: str, fold: int, *, mode: str, batch_size: int = 2, num_workers: int = 0,
-    project_root: str | Path = ".", mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
+    split: str, fold: int, batch_size: int | None = None, num_workers: int = 0,
+    project_root: str | Path = ".", manifest_path: str | Path = DEFAULT_MANIFEST, *,
+    mode: str | None = None, mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
     temporal_features: tuple[str, ...] = (), relative_ear: bool = False, append_relative_ear: bool = False,
 ) -> DataLoader:
+    if batch_size is None:
+        batch_size = 16 if mode is None else 2
     dataset = FeatureDataset(
-        split, fold, mode, project_root=project_root, mediapipe_features=mediapipe_features,
+        split, fold, mode=mode, project_root=project_root, manifest_path=manifest_path,
+        mediapipe_features=mediapipe_features,
         temporal_features=temporal_features, relative_ear=relative_ear, append_relative_ear=append_relative_ear,
     )
     return DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, shuffle=split == "train")
