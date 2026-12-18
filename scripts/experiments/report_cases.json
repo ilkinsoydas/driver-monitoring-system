@@ -1,0 +1,132 @@
+{
+  "feature-modes": {
+    "mediapipe": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-mediapipe-cv-20261213-004423-48vvel3s",
+      "featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/featuregru-attention-mediapipe-cv-20261213-004840-v9bmgppw"
+    ],
+    "efficientnet": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-efficientnet-cv-20261213-004537-jp5u3cc7",
+      "featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/featuregru-attention-efficientnet-cv-20261213-005219-we38b6dp"
+    ],
+    "fusion": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-fusion-cv-20261213-004616-a0zxlk_8",
+      "featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/featuregru-attention-fusion-cv-20261213-005404-jxcngv8x"
+    ]
+  },
+  "fold0-feature-modes": {
+    "mediapipe": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-mediapipe-cv-20261213-004423-48vvel3s"
+    ],
+    "efficientnet": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-efficientnet-cv-20261213-004537-jp5u3cc7"
+    ],
+    "fusion": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-fusion-cv-20261213-004616-a0zxlk_8"
+    ]
+  },
+  "pooling": {
+    "attention": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-mediapipe-cv-20261213-004423-48vvel3s",
+      "featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/featuregru-attention-mediapipe-cv-20261213-004840-v9bmgppw"
+    ],
+    "last": [
+      "hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/featuregru-mediapipe-cv-20261213-013117-7gm0v6go"
+    ],
+    "mean": [
+      "hyperparameter-optimization/featuregru-mediapipe-pooling-HBs9HHhi/featuregru-mean-mediapipe-cv-20261213-013550-4zvpdvp6"
+    ]
+  },
+  "hidden-size": {
+    "16": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_16/featuregru-attention-mediapipe-cv-20261213-015156-v0s040qj"
+    ],
+    "32": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "64": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_64/featuregru-attention-mediapipe-cv-20261213-020030-0pv4p5uw"
+    ],
+    "128": [
+      "featuregru-comparisons/featuregru-fold0-comparison-ZWxIlyx3/featuregru-attention-mediapipe-cv-20261213-004423-48vvel3s",
+      "featuregru-comparisons/featuregru-4fold-comparison-ck3sVPBa/featuregru-attention-mediapipe-cv-20261213-004840-v9bmgppw"
+    ]
+  },
+  "dropout": {
+    "0": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "0.1": [
+      "hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/featuregru-attention-mediapipe-dropout-0.1-cv-20261213-020923-fr8tbkn4"
+    ],
+    "0.2": [
+      "hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/featuregru-attention-mediapipe-dropout-0.2-cv-20261213-021407-epbvieiy"
+    ],
+    "0.3": [
+      "hyperparameter-optimization/featuregru-mediapipe-dropout-AjRKQNlP/featuregru-attention-mediapipe-dropout-0.3-cv-20261213-021854-cmhrjudd"
+    ]
+  },
+  "weight-decay": {
+    "0.01": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "0": [
+      "hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/featuregru-attention-mediapipe-wd-0-cv-20261213-023122-x_rj7__g"
+    ],
+    "0.0001": [
+      "hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/featuregru-attention-mediapipe-wd-0.0001-cv-20261213-023631-sc9i_rw3"
+    ],
+    "0.001": [
+      "hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/featuregru-attention-mediapipe-wd-0.001-cv-20261213-024239-em82q756"
+    ],
+    "0.1": [
+      "hyperparameter-optimization/featuregru-mediapipe-weight-decay-1Auo9k1P/featuregru-attention-mediapipe-wd-0.1-cv-20261213-024750-kjk0wtfo"
+    ]
+  },
+  "feature-ablation": {
+    "reference": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "ear-mar": [
+      "feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/featuregru-attention-mediapipe-ear-mar-cv-20261213-025608-bf7up067"
+    ],
+    "ear-landmark-ok": [
+      "feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/featuregru-attention-mediapipe-ear-landmark-ok-cv-20261213-030025-_ywllk_u"
+    ],
+    "ear": [
+      "feature-ablation/featuregru-mediapipe-ablation-O5FU1PzE/featuregru-attention-mediapipe-ear-cv-20261213-030406-uvfe4f7p"
+    ]
+  },
+  "temporal-features": {
+    "reference": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "closure-duration": [
+      "feature-ablation/featuregru-temporal-MqanoFlC/featuregru-attention-mediapipe-closure-duration-cv-20261213-171554-7g295huv"
+    ],
+    "perclos": [
+      "feature-ablation/featuregru-temporal-MqanoFlC/featuregru-attention-mediapipe-perclos-cv-20261213-171130-02ucxyq6"
+    ],
+    "rolling-ear-mean": [
+      "feature-ablation/featuregru-temporal-MqanoFlC/featuregru-attention-mediapipe-rolling-ear-mean-cv-20261213-170606-j_a8b9bb"
+    ],
+    "rolling-ear-mean-perclos-closure-duration": [
+      "feature-ablation/featuregru-temporal-MqanoFlC/featuregru-attention-mediapipe-rolling-ear-mean-perclos-closure-duration-cv-20261213-172436-xkgy_86e"
+    ],
+    "rolling-ear-mean-perclos": [
+      "feature-ablation/featuregru-temporal-MqanoFlC/featuregru-attention-mediapipe-rolling-ear-mean-perclos-cv-20261213-172019-_e3m5m_2"
+    ]
+  },
+  "relative-ear": {
+    "raw-ear": [
+      "hyperparameter-optimization/featuregru-mediapipe-hidden-xLOp0GkT/hidden_32/featuregru-attention-mediapipe-cv-20261213-015517-zhiars1o"
+    ],
+    "relative-ear": [
+      "feature-ablation/featuregru-relative-ear-ecyxb4s1/featuregru-attention-mediapipe-relative-ear-cv-20261213-184625-meca70nk",
+      "feature-ablation/relative-ear-completion-bG9W08tK/replacement/featuregru-relative-ear-f988ty9c/featuregru-attention-mediapipe-relative-ear-cv-20261213-185828-qzsyfouf"
+    ],
+    "raw-and-relative-ear": [
+      "feature-ablation/featuregru-relative-ear-dp_s5lu9/featuregru-attention-mediapipe-append-relative-ear-cv-20261213-185151-s01t2_t3",
+      "feature-ablation/relative-ear-completion-bG9W08tK/appended/featuregru-relative-ear-bj9bv0by/featuregru-attention-mediapipe-append-relative-ear-cv-20261213-190122-4hpcbedf"
+    ]
+  }
+}

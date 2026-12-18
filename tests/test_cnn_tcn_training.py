@@ -24,10 +24,10 @@ criterion = nn.CrossEntropyLoss()
 optimizer = torch.optim.Adam(model.parameters(), lr=0.001)
 before = [parameter.detach().clone() for parameter in model.parameters()]
 
-train_loss = training.train_one_epoch(
+train_metrics = training.train_one_epoch(
     model, loader, optimizer, criterion, device, gradient_clip=1.0
 )
-assert torch.isfinite(torch.tensor(train_loss))
+assert torch.isfinite(torch.tensor(train_metrics["loss"]))
 assert all(
     parameter.grad is not None and torch.isfinite(parameter.grad).all()
     for parameter in model.parameters()
@@ -39,7 +39,7 @@ assert any(
 assert optimizer.state
 
 # Validation sonuçlarını tüm örnekler üzerinden bağımsız hesapla.
-validation_loss, macro_f1 = training.validate_one_epoch(
+validation_metrics = training.validate_one_epoch(
     model, loader, criterion, device
 )
 with torch.no_grad():
@@ -56,8 +56,8 @@ for label in (0, 1):
     fn = ((predictions != label) & (labels == label)).sum().item()
     class_f1.append(2 * tp / max(2 * tp + fp + fn, 1))
 
-assert abs(validation_loss - expected_loss) < 1e-6
-assert abs(macro_f1 - sum(class_f1) / 2) < 1e-6
+assert abs(validation_metrics["loss"] - expected_loss) < 1e-6
+assert abs(validation_metrics["macro_f1"] - sum(class_f1) / 2) < 1e-6
 
 # Gerçek Dataset yerine yapay loader; bütün çıktılar geçici dizinde.
 with TemporaryDirectory() as directory:

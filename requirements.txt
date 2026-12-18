@@ -6,3 +6,4 @@ matplotlib
 mediapipe
 imageio-ffmpeg
 scikit-learn
+tqdm
