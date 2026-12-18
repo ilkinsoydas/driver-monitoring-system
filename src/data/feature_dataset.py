@@ -7,13 +7,14 @@ alignment and on full video IDs because the NPY files lack frame provenance.
 
 import csv
 import hashlib
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 import torch
 from torch import Tensor
-from torch.utils.data import DataLoader, Dataset
+from torch.utils.data import DataLoader, Dataset, WeightedRandomSampler
 
 from .mediapipe_temporal import TEMPORAL_FEATURES, closure_threshold, temporal_channels
 
@@ -89,7 +90,10 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
         mode: str | None = None, project_root: str | Path = ".", manifest_path: str | Path = DEFAULT_MANIFEST,
         mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES, temporal_features: tuple[str, ...] = (),
         relative_ear: bool = False, append_relative_ear: bool = False,
+        temporal_centering: bool = False, frame_stride: int = 1,
     ) -> None:
+        if isinstance(frame_stride, bool) or not isinstance(frame_stride, int) or frame_stride < 1:
+            raise ValueError("frame_stride pozitif bir tam sayı olmalı.")
         # The third positional argument was mode for GRU and project_root for the manifest.
         if args:
             if len(args) == 1 and args[0] in FEATURE_DIMS and mode is None:
@@ -100,6 +104,10 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
                     manifest_path = args[1]
             else:
                 raise TypeError("Conflicting dataset arguments")
+        if mode is not None and (temporal_centering or frame_stride != 1):
+            raise ValueError("temporal_centering and frame_stride require the manifest dataset (mode=None)")
+        self.temporal_centering = temporal_centering
+        self.frame_stride = frame_stride
         if mode is None:
             self.mode = None
             self.feature_dim = FEATURE_DIMS["efficientnet"]
@@ -261,7 +269,7 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             self.root / manifest_path, sep=";", encoding="utf-8-sig"
         )
 
-        required = {"video_path", "feature_path", "class", "fold", "split"}
+        required = {"video_path", "feature_path", "class", "fold", "split", "driver_id"}
         if not required.issubset(manifest.columns):
             raise ValueError("Manifestte gerekli sütunlar eksik.")
 
@@ -279,6 +287,7 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             raise ValueError("Seçilen ayrımda örnek bulunamadı.")
 
         self.samples = []
+        self.driver_ids = []
         for row in selected.itertuples(index=False, name=None):
             record = dict(zip(selected.columns, row))
             feature_path = record["feature_path"]
@@ -295,13 +304,26 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
             if not path.is_file():
                 raise FileNotFoundError(path)
 
+            driver_id = record["driver_id"]
+            if pd.isna(driver_id) or not str(driver_id).strip():
+                raise ValueError("Geçersiz sürücü kimliği.")
+
             self.samples.append((path, self.LABELS[label]))
+            self.driver_ids.append(str(driver_id))
+
+    def get_sampling_weights(self) -> Tensor:
+        """Weight manifest samples inversely to their (driver, label) group size."""
+        if self.mode is not None:
+            raise ValueError("Driver-balanced sampling requires the manifest dataset (mode=None)")
+        groups = [(driver_id, label) for driver_id, (_, label) in zip(self.driver_ids, self.samples)]
+        counts = Counter(groups)
+        return torch.tensor([1.0 / counts[group] for group in groups], dtype=torch.double)
 
     def __len__(self) -> int:
         return len(self.samples)
 
-    def _manifest_item(self, index: int) -> tuple[torch.Tensor, int]:
-        path, label = self.samples[index]
+    def load_features(self, path: Path) -> Tensor:
+        """Load one manifest clip, applying the configured stride and centering."""
         features = np.load(path, allow_pickle=False)
 
         if features.shape != (100, 1280):
@@ -311,11 +333,15 @@ class FeatureDataset(Dataset[tuple[Tensor, int]]):
         if not np.isfinite(features).all():
             raise ValueError(f"NaN veya Inf içeren özellikler: {path}")
 
-        return torch.from_numpy(features), label
+        features = features[::self.frame_stride]
+        if self.temporal_centering:
+            features = features - features.mean(axis=0, keepdims=True)
+        return torch.from_numpy(features)
 
     def __getitem__(self, index: int) -> tuple[Tensor, int]:
         if self.mode is None:
-            return self._manifest_item(index)
+            path, label = self.samples[index]
+            return self.load_features(path), label
         sample = self.samples[index]
         chunks = []
         if sample.efficientnet is not None:
@@ -350,6 +376,7 @@ def create_feature_dataloader(
     project_root: str | Path = ".", manifest_path: str | Path = DEFAULT_MANIFEST, *,
     mode: str | None = None, mediapipe_features: str = DEFAULT_MEDIAPIPE_FEATURES,
     temporal_features: tuple[str, ...] = (), relative_ear: bool = False, append_relative_ear: bool = False,
+    temporal_centering: bool = False, driver_balanced_sampling: bool = False, frame_stride: int = 1,
 ) -> DataLoader:
     if batch_size is None:
         batch_size = 16 if mode is None else 2
@@ -357,5 +384,12 @@ def create_feature_dataloader(
         split, fold, mode=mode, project_root=project_root, manifest_path=manifest_path,
         mediapipe_features=mediapipe_features,
         temporal_features=temporal_features, relative_ear=relative_ear, append_relative_ear=append_relative_ear,
+        temporal_centering=temporal_centering, frame_stride=frame_stride,
     )
-    return DataLoader(dataset, batch_size=batch_size, num_workers=num_workers, shuffle=split == "train")
+    sampler = None
+    if split == "train" and driver_balanced_sampling:
+        sampler = WeightedRandomSampler(dataset.get_sampling_weights(), num_samples=len(dataset), replacement=True)
+    return DataLoader(
+        dataset, batch_size=batch_size, num_workers=num_workers,
+        shuffle=split == "train" and sampler is None, sampler=sampler,
+    )

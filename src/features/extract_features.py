@@ -17,6 +17,7 @@ class FeatureExtractionConfig:
     output_dir: Path = Path("data/features/efficientnet_b0")
     manifest_path: Path = Path("data/metadata/efficientnet_b0_features.csv")
     frame_batch_size: int = 16
+    split: str = "train_val"
     
 @torch.no_grad()
 def extract_video_features(
@@ -68,8 +69,12 @@ def extract_dataset_features(
         root / config.report_csv,
         sep=";", encoding="utf-8-sig", keep_default_na=False,
     )
-    development = splits.loc[splits["split"].eq("train_val")]
-    metadata = development.merge(
+    if config.split not in {"train_val", "test"}:
+        raise ValueError("Geçersiz veri seti bölümü.")
+
+    selected = splits.loc[splits["split"].eq(config.split)]
+
+    metadata = selected.merge(
         report[["video_path", "saved_path"]],
         left_on="göreli dosya yolu",
         right_on="video_path",
@@ -82,21 +87,51 @@ def extract_dataset_features(
     }
 
     jobs = []
-    for fold in sorted(development["fold"].unique()):
+
+    if config.split == "test":
+
         dataset = DriverVideoDataset(
-            "validation", fold=int(fold),
+            "test",
             project_root=root,
             splits_csv=config.splits_csv,
             report_csv=config.report_csv,
         )
+
         jobs.extend(
             (dataset, index, lookup[sample.path])
             for index, sample in enumerate(dataset.samples)
         )
 
+        expected_count = 418
+
+    else:
+
+        for fold in sorted(selected["fold"].unique()):
+
+            dataset = DriverVideoDataset(
+                "validation",
+                fold=int(fold),
+                project_root=root,
+                splits_csv=config.splits_csv,
+                report_csv=config.report_csv,
+            )
+
+            jobs.extend(
+                (dataset, index, lookup[sample.path])
+                for index, sample in enumerate(dataset.samples)
+            )
+
+        expected_count = 1639
+
     video_paths = [row["video_path"] for _, _, row in jobs]
-    if len(jobs) != 1639 or len(set(video_paths)) != 1639:
-        raise ValueError("1639 benzersiz train_val videosu bekleniyor.")
+
+    if (
+        len(jobs) != expected_count
+        or len(set(video_paths)) != expected_count
+    ):
+        raise ValueError(
+            f"{expected_count} benzersiz {config.split} videosu bekleniyor."
+        )
 
     manifest_path = root / config.manifest_path
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
@@ -151,8 +186,8 @@ def extract_dataset_features(
                 "feature_path": feature_path.relative_to(root).as_posix(),
                 "class": row["sınıf"],
                 "driver_id": row["driver_id"],
-                "fold": int(row["fold"]),
-                "split": "train_val",
+                "fold": -1 if config.split == "test" else int(row["fold"]),
+                "split": config.split,
             })
             pd.DataFrame(records).to_csv(
                 temporary_manifest,
